@@ -183,8 +183,8 @@ jobs:
           bundle="build/linux/x64/release/bundle"
           package="build/deb"
 
-          install -d "$package"/{DEBIAN,opt/ludivex,usr/bin,usr/share}
-          cp -a "$bundle"/{ludivex,lib,data} "$package/opt/ludivex/"
+          install -d "$package"/DEBIAN "$package"/opt/ludivex "$package"/usr/bin "$package"/usr/share
+          cp -a "$bundle"/ludivex "$bundle"/lib "$bundle"/data "$package/opt/ludivex/"
           cp -a "$bundle/share/." "$package/usr/share/"
           ln -s /opt/ludivex/ludivex "$package/usr/bin/ludivex"
 
@@ -228,7 +228,7 @@ jobs:
           mkdir -p %{buildroot}/opt/ludivex
           mkdir -p %{buildroot}/usr/bin
           mkdir -p %{buildroot}/usr/share
-          cp -a $bundle/{ludivex,lib,data} %{buildroot}/opt/ludivex/
+          cp -a $bundle/ludivex $bundle/lib $bundle/data %{buildroot}/opt/ludivex/
           cp -a $bundle/share/. %{buildroot}/usr/share/
           ln -sf /opt/ludivex/ludivex %{buildroot}/usr/bin/ludivex
 
