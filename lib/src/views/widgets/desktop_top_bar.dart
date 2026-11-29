@@ -41,24 +41,29 @@ class _MacOSTrafficLightsState extends State<MacOSTrafficLights> {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          width: 12,
-          height: 12,
-          margin: const EdgeInsets.symmetric(horizontal: 3.5),
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-            border: Border.all(
-              color: _hovered ? hoverBorderColor : color.withValues(alpha: 0.35),
-              width: 0.75,
+          width: 18,
+          height: 18,
+          alignment: Alignment.center,
+          margin: const EdgeInsets.symmetric(horizontal: 1.5),
+          child: Container(
+            width: 12,
+            height: 12,
+            decoration: BoxDecoration(
+              color: color,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: _hovered ? hoverBorderColor : color.withValues(alpha: 0.35),
+                width: 0.75,
+              ),
             ),
-          ),
-          child: AnimatedOpacity(
-            opacity: _hovered ? 0.95 : 0.0,
-            duration: const Duration(milliseconds: 140),
-            child: Icon(
-              hoverIcon,
-              size: 7.5,
-              color: Colors.black.withValues(alpha: 0.75),
+            child: AnimatedOpacity(
+              opacity: _hovered ? 0.95 : 0.0,
+              duration: const Duration(milliseconds: 140),
+              child: Icon(
+                hoverIcon,
+                size: 7.5,
+                color: Colors.black.withValues(alpha: 0.75),
+              ),
             ),
           ),
         ),
@@ -190,13 +195,17 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                                   ),
                                 ),
                                 const SizedBox(width: 7),
-                                Text(
-                                  'Ludivex',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: -0.2,
-                                    color: theme.colorScheme.onSurface
-                                        .withValues(alpha: 0.75),
+                                Flexible(
+                                  child: Text(
+                                    'Ludivex',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: -0.2,
+                                      color: theme.colorScheme.onSurface
+                                          .withValues(alpha: 0.75),
+                                    ),
                                   ),
                                 ),
                               ],

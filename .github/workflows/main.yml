@@ -2,6 +2,8 @@ name: Ludivex - Multi-Platform Build & Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
@@ -186,16 +188,17 @@ jobs:
           cp -a "$bundle/share/." "$package/usr/share/"
           ln -s /opt/ludivex/ludivex "$package/usr/bin/ludivex"
 
-          cat > "$package/DEBIAN/control" <<EOF
-Package: ludivex
-Version: $version
-Architecture: $arch
-Maintainer: Ludivex <aldobarduconeto@users.noreply.github.com>
-Depends: libgtk-3-0, libstdc++6, libwebkit2gtk-4.1-0
-Section: games
-Priority: optional
-Description: Ludivex game library and deals
-EOF
+          cat <<EOF > "$package/DEBIAN/control"
+          Package: ludivex
+          Version: $version
+          Architecture: $arch
+          Maintainer: Ludivex <aldobarduconeto@users.noreply.github.com>
+          Depends: libgtk-3-0, libstdc++6, libwebkit2gtk-4.1-0
+          Section: games
+          Priority: optional
+          Description: Ludivex game library and deals
+          EOF
+          sed -i 's/^[ \t]*//' "$package/DEBIAN/control"
 
           dpkg-deb --root-owner-group --build "$package" Ludivex.deb
 
@@ -209,32 +212,32 @@ EOF
 
           mkdir -p "$rpm_root"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
 
-          cat > "$rpm_root/SPECS/ludivex.spec" <<EOF
-Name: ludivex
-Version: $version
-Release: $release_val%{?dist}
-Summary: All your games. One place.
-License: Proprietary
-AutoReqProv: no
-Requires: gtk3, webkit2gtk4.1
+          cat <<EOF > "$rpm_root/SPECS/ludivex.spec"
+          Name: ludivex
+          Version: $version
+          Release: $release_val%{?dist}
+          Summary: All your games. One place.
+          License: Proprietary
+          AutoReqProv: no
+          Requires: gtk3, webkit2gtk4.1
 
-%description
-Ludivex game library and deals
+          %description
+          Ludivex game library and deals
 
-%install
-mkdir -p %{buildroot}/opt/ludivex
-mkdir -p %{buildroot}/usr/bin
-mkdir -p %{buildroot}/usr/share
-cp -a $bundle/{ludivex,lib,data} %{buildroot}/opt/ludivex/
-cp -a $bundle/share/. %{buildroot}/usr/share/
-ln -sf /opt/ludivex/ludivex %{buildroot}/usr/bin/ludivex
+          %install
+          mkdir -p %{buildroot}/opt/ludivex
+          mkdir -p %{buildroot}/usr/bin
+          mkdir -p %{buildroot}/usr/share
+          cp -a $bundle/{ludivex,lib,data} %{buildroot}/opt/ludivex/
+          cp -a $bundle/share/. %{buildroot}/usr/share/
+          ln -sf /opt/ludivex/ludivex %{buildroot}/usr/bin/ludivex
 
-%files
-/opt/ludivex
-/usr/bin/ludivex
-/usr/share/*
-
-EOF
+          %files
+          /opt/ludivex
+          /usr/bin/ludivex
+          /usr/share/*
+          EOF
+          sed -i 's/^[ \t]*//' "$rpm_root/SPECS/ludivex.spec"
 
           rpmbuild --define "_topdir $rpm_root" -bb "$rpm_root/SPECS/ludivex.spec"
           cp "$rpm_root"/RPMS/*/*.rpm Ludivex.rpm
@@ -287,6 +290,7 @@ EOF
   publish-release:
     needs: [build-ubuntu, build-windows, build-macos, build-linux]
     runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/')
     permissions:
       contents: write
     steps:

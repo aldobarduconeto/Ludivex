@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/platform.dart';
 import 'app_navigation.dart';
+import 'desktop_top_bar.dart';
 
 class AppSidebar extends StatelessWidget {
   const AppSidebar({
@@ -77,6 +78,8 @@ class AppSidebar extends StatelessWidget {
               ),
             ),
             child: SafeArea(
+              top: !hasDesktopTopBar,
+              bottom: false,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

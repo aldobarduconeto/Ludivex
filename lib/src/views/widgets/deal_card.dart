@@ -246,11 +246,17 @@ class _DealCardState extends State<DealCard> {
                         ),
                         IconButton(
                           tooltip: 'Compartilhar oferta',
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(4),
+                          constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
                           icon: const Icon(Icons.share_outlined, size: 17),
                           onPressed: () => _shareDeal(context, deal),
                         ),
                         IconButton(
                           tooltip: 'Ver oferta na loja',
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(4),
+                          constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
                           onPressed: canOpen
                               ? () => openStore(context, deal)
                               : null,
