@@ -6,6 +6,7 @@ import '../models/store_region.dart';
 import '../services/deals_api.dart';
 import '../services/device_service.dart';
 import '../services/game_scanner.dart';
+import '../services/library_cover_service.dart';
 import '../services/library_service.dart';
 import '../services/mobile_game_launcher.dart';
 import '../services/notification.dart';
@@ -42,6 +43,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final Map<GamePlatform, TextEditingController> _urls;
   late final TextEditingController _xbox;
   late final TextEditingController _accent;
+  bool _refreshingCovers = false;
   late int _textSize;
   late AppStartPage _startPage;
   late Set<GamePlatform> _stores;
@@ -1097,6 +1099,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ? 'Escaneando jogos…'
                     : 'Escanear biblioteca agora',
               ),
+            ),
+          ],
+        ),
+        const Divider(height: 28),
+        Text(
+          'Capas dos jogos na Biblioteca',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'As capas verticais são buscadas automaticamente em catálogos públicos (Steam, Epic Games e GOG), sem necessidade de login ou chaves de API.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _busy || _refreshingCovers
+                  ? null
+                  : () async {
+                      setState(() => _refreshingCovers = true);
+                      try {
+                        final count = await LibraryCoverService.instance
+                            .fetchMissingCovers(
+                              LibraryService.instance.items,
+                              force: true,
+                            );
+                        _message(
+                          count > 0
+                              ? '$count capa(s) atualizada(s) com sucesso!'
+                              : 'Nenhuma capa nova encontrada.',
+                        );
+                      } catch (_) {
+                        _message(
+                          'Não foi possível atualizar as capas agora.',
+                          isError: true,
+                        );
+                      } finally {
+                        if (mounted) setState(() => _refreshingCovers = false);
+                      }
+                    },
+              icon: _refreshingCovers
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.photo_library_outlined, size: 16),
+              label: Text(
+                _refreshingCovers ? 'Buscando capas…' : 'Atualizar capas',
+              ),
+            ),
+            TextButton(
+              onPressed: _busy
+                  ? null
+                  : () async {
+                      await LibraryCoverService.instance.clearCache();
+                      _message('Cache de capas limpo.');
+                    },
+              child: const Text('Limpar cache de capas'),
             ),
           ],
         ),

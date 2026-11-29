@@ -8,6 +8,7 @@ import 'src/services/wishlist_service.dart';
 import 'src/services/library_service.dart';
 import 'src/services/preferences_store.dart';
 import 'src/services/device_service.dart';
+import 'src/services/library_cover_service.dart';
 import 'src/views/widgets/app_preferences.dart';
 
 Future<void> main() async {
@@ -23,6 +24,7 @@ Future<void> main() async {
     WishlistService.instance.load(storage: storage),
     LibraryService.instance.load(storage: storage),
     DeviceService.instance.load(storage: storage),
+    LibraryCoverService.instance.load(storage: storage),
   ]);
   await NotificationService.instance.initialize();
   runApp(const App());

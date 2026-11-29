@@ -31,10 +31,20 @@ class DiscoveryHero extends StatelessWidget {
         final heading = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Ofertas de jogos', style: theme.textTheme.headlineMedium),
             Text(
-              '$offerCount ofertas disponíveis',
-              style: theme.textTheme.bodySmall,
+              'Descobrir',
+              style: theme.textTheme.headlineMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.8,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              '$offerCount ofertas em destaque',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant.withValues(alpha: 0.8),
+                fontSize: 13,
+              ),
             ),
           ],
         );

@@ -78,45 +78,40 @@ abstract final class LudivexTheme {
       hoverColor: colors.primary.withValues(alpha: .06),
       scaffoldBackgroundColor: isOled
           ? const Color(0xFF000000)
-          : (dark ? const Color(0xFF101115) : const Color(0xFFF7F8FA)),
+          : (dark ? const Color(0xFF13151B) : const Color(0xFFFBFBFD)),
       textTheme: base.textTheme
           .apply(bodyColor: colors.onSurface, displayColor: colors.onSurface)
           .copyWith(
             headlineLarge: TextStyle(
-              fontFamily: 'Roboto',
-              fontSize: 36,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -1,
+              fontSize: 34,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -1.1,
               color: colors.onSurface,
             ),
             headlineMedium: TextStyle(
-              fontFamily: 'Roboto',
-              fontSize: 28,
+              fontSize: 26,
               fontWeight: FontWeight.w700,
-              letterSpacing: -.8,
+              letterSpacing: -0.8,
               color: colors.onSurface,
             ),
             titleLarge: TextStyle(
-              fontFamily: 'Roboto',
               fontSize: 20,
               fontWeight: FontWeight.w700,
-              letterSpacing: -.4,
+              letterSpacing: -0.5,
               color: colors.onSurface,
             ),
             bodyMedium: TextStyle(
-              fontFamily: 'Roboto',
-              fontSize: 14,
-              height: 1.5,
+              fontSize: 13.5,
+              height: 1.45,
+              letterSpacing: -0.15,
               color: colors.onSurface,
             ),
             bodySmall: TextStyle(
-              fontFamily: 'Roboto',
               fontSize: 12,
               height: 1.4,
               color: colors.onSurfaceVariant,
             ),
-          )
-          .apply(fontFamily: 'Roboto'),
+          ),
       iconButtonTheme: IconButtonThemeData(
         style: IconButton.styleFrom(foregroundColor: colors.onSurfaceVariant),
       ),
@@ -140,11 +135,11 @@ abstract final class LudivexTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           side: BorderSide(
             color: isOled
                 ? const Color(0xFF1E222A)
-                : colors.outlineVariant.withValues(alpha: .45),
+                : colors.outlineVariant.withValues(alpha: .32),
           ),
         ),
       ),
@@ -186,8 +181,8 @@ abstract final class LudivexTheme {
         backgroundColor: isOled
             ? const Color(0xFF0E1115)
             : colors.surfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        selectedColor: colors.primary.withValues(alpha: .12),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        selectedColor: colors.primary.withValues(alpha: .16),
         labelStyle: TextStyle(
           fontFamily: 'Roboto',
           fontSize: 12,

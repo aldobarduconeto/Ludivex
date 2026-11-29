@@ -100,6 +100,13 @@ class LibraryService extends ChangeNotifier {
     ],
   );
 
+  Future<void> setCover(String id, String? coverUrl) => _mutate(
+    () => [
+      for (final game in _items)
+        if (game.id == id) game.withCover(coverUrl) else game,
+    ],
+  );
+
   Future<void> importGames(Iterable<LibraryGame> games) {
     final incoming = games.toList();
     return _mutate(() {

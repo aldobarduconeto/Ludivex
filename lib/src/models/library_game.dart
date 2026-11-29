@@ -7,10 +7,12 @@ class LibraryGame {
     this.local = false,
     this.favorite = false,
     this.lastLaunchedAt,
+    this.coverUrl,
   });
 
   final String id, title, source, target;
   final bool local;
+  final String? coverUrl;
   static ({String store, String id})? storeTarget(String target) {
     final match = RegExp(
       r'^ludivex-(epic|gog|amazon|ea)://([A-Za-z0-9_][A-Za-z0-9_.-]*)$',
@@ -33,7 +35,40 @@ class LibraryGame {
     local: local,
     favorite: favorite ?? this.favorite,
     lastLaunchedAt: lastLaunchedAt ?? this.lastLaunchedAt,
+    coverUrl: coverUrl,
   );
+
+  LibraryGame withCover(String? coverUrl) => LibraryGame(
+    id: id,
+    title: title,
+    source: source,
+    target: target,
+    local: local,
+    favorite: favorite,
+    lastLaunchedAt: lastLaunchedAt,
+    coverUrl: sanitizeCoverUrl(coverUrl),
+  );
+
+  static String? sanitizeCoverUrl(Object? raw) {
+    if (raw is! String) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty) {
+      return null;
+    }
+    return uri.toString();
+  }
+
+  static String? validateCoverUrl(String? value) {
+    if (value == null || value.trim().isEmpty) return null;
+    return sanitizeCoverUrl(value) != null
+        ? null
+        : 'Informe uma URL HTTPS válida para a capa.';
+  }
 
   static String? androidPackage(String target) {
     final match = RegExp(
@@ -96,6 +131,7 @@ class LibraryGame {
     if (favorite) 'favorite': true,
     if (lastLaunchedAt != null)
       'lastLaunchedAt': lastLaunchedAt!.toUtc().toIso8601String(),
+    if (coverUrl != null && coverUrl!.isNotEmpty) 'coverUrl': coverUrl,
   };
 
   factory LibraryGame.fromJson(Map<String, dynamic> json) {
@@ -109,6 +145,7 @@ class LibraryGame {
       lastLaunchedAt: DateTime.tryParse(
         json['lastLaunchedAt']?.toString() ?? '',
       ),
+      coverUrl: sanitizeCoverUrl(json['coverUrl']),
     );
     if (game.id.isEmpty ||
         game.title.trim().isEmpty ||

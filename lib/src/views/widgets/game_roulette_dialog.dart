@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../models/library_game.dart';
+import '../../services/library_cover_service.dart';
 import '../../services/library_service.dart';
 
 class GameRouletteDialog extends StatefulWidget {
@@ -166,22 +167,53 @@ class _GameRouletteDialogState extends State<GameRouletteDialog>
                 ),
                 child: Column(
                   children: [
-                    Container(
-                      width: 90,
-                      height: 90,
-                      decoration: BoxDecoration(
-                        color: c.primary.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Center(
-                        child: Icon(
-                          _selectedGame.local
-                              ? Icons.computer_rounded
-                              : Icons.sports_esports_rounded,
-                          size: 42,
-                          color: c.primary,
-                        ),
-                      ),
+                    Builder(
+                      builder: (context) {
+                        final coverUrl = LibraryCoverService.instance.coverFor(
+                          _selectedGame,
+                        );
+                        if (coverUrl != null) {
+                          return ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: SizedBox(
+                              width: 112,
+                              height: 150,
+                              child: Image.network(
+                                coverUrl,
+                                fit: BoxFit.cover,
+                                cacheWidth: 300,
+                                errorBuilder: (_, _, _) => Container(
+                                  color: c.primary.withValues(alpha: 0.15),
+                                  child: Icon(
+                                    _selectedGame.local
+                                        ? Icons.computer_rounded
+                                        : Icons.sports_esports_rounded,
+                                    size: 42,
+                                    color: c.primary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        }
+                        return Container(
+                          width: 90,
+                          height: 90,
+                          decoration: BoxDecoration(
+                            color: c.primary.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Center(
+                            child: Icon(
+                              _selectedGame.local
+                                  ? Icons.computer_rounded
+                                  : Icons.sports_esports_rounded,
+                              size: 42,
+                              color: c.primary,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 16),
                     Text(

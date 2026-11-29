@@ -1,19 +1,24 @@
-import 'package:flutter/material.dart';
-
-import '../models/library_game.dart';
-import '../services/library_service.dart';
-import '../services/account_library.dart';
-import '../services/desktop_store.dart';
-import 'store_screen.dart';
-import '../services/local_game_launcher.dart';
-import '../services/game_scanner.dart';
-import '../services/game_scan_result.dart';
-import '../services/mobile_game_launcher.dart';
-import 'widgets/page_components.dart';
-import 'widgets/library_game_card.dart';
-import 'widgets/game_roulette_dialog.dart';
+import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../models/library_game.dart';
+import '../services/account_library.dart';
+import '../services/desktop_store.dart';
+import '../services/game_scan_result.dart';
+import '../services/game_scanner.dart';
+import '../services/library_cover_service.dart';
+import '../services/library_service.dart';
+import '../services/local_game_launcher.dart';
+import '../services/mobile_game_launcher.dart';
+import 'store_screen.dart';
+import 'widgets/game_roulette_dialog.dart';
+import 'widgets/library_cover_dialog.dart';
+import 'widgets/library_game_card.dart';
+import 'widgets/page_components.dart';
 
 class LibraryScreen extends StatefulWidget {
   const LibraryScreen({
@@ -33,13 +38,14 @@ class LibraryScreen extends StatefulWidget {
 enum _LibraryFilter { all, favorites, recent, installed, available }
 
 enum _LibrarySort {
-  title('Nome (A–Z)'),
-  reverseTitle('Nome (Z–A)'),
-  store('Loja'),
-  recent('Última inicialização');
+  title('Nome (A–Z)', 'A–Z'),
+  reverseTitle('Nome (Z–A)', 'Z–A'),
+  store('Loja', 'Loja'),
+  recent('Última inicialização', 'Recentes');
 
-  const _LibrarySort(this.label);
+  const _LibrarySort(this.label, this.shortLabel);
   final String label;
+  final String shortLabel;
 }
 
 class _LibraryScreenState extends State<LibraryScreen>
@@ -49,8 +55,11 @@ class _LibraryScreenState extends State<LibraryScreen>
   _LibraryFilter _filter = _LibraryFilter.all;
   _LibrarySort? _sort;
   bool _listView = false;
+  bool _denseGrid = false;
   final _accounts = AccountLibrary.instance;
+  final _covers = LibraryCoverService.instance;
   bool _requestedAccounts = false;
+  String? _lastCoverSyncKey;
   final _launching = <String>{};
   final _scanFolder = TextEditingController();
   final _searchController = TextEditingController();
@@ -98,6 +107,69 @@ class _LibraryScreenState extends State<LibraryScreen>
       );
     } catch (_) {
       if (!automatic) _message('Não foi possível atualizar as lojas.');
+    }
+  }
+
+  void _scheduleAutoCoverFetch(List<LibraryGame> all) {
+    if (!widget.active || all.isEmpty) return;
+    final key = all.map((g) => '${g.title}|${g.target}').join('\n');
+    if (_lastCoverSyncKey == key) return;
+    _lastCoverSyncKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _covers.fetching) return;
+      unawaited(
+        _covers.fetchMissingCovers(all).catchError((Object _) => 0),
+      );
+    });
+  }
+
+  Future<void> _refreshCovers(
+    List<LibraryGame> all, {
+    bool force = true,
+  }) async {
+    if (all.isEmpty) {
+      _message('Adicione jogos à biblioteca para buscar capas.');
+      return;
+    }
+    try {
+      final found = await _covers.fetchMissingCovers(all, force: force);
+      if (!mounted) return;
+      _message(
+        found > 0
+            ? '$found ${found == 1 ? 'capa atualizada' : 'capas atualizadas'}.'
+            : 'Nenhuma capa nova encontrada.',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      _message('Não foi possível atualizar as capas agora.');
+    }
+  }
+
+  Future<void> _pickCover(LibraryGame game, {required bool saved}) async {
+    final result = await LibraryCoverPickerDialog.show(
+      context,
+      game,
+      hasCustomCover: _covers.coverFor(game) != null,
+    );
+    if (!mounted || result == null) return;
+    try {
+      if (result.cleared) {
+        await _covers.setManualCover(game.title, null);
+        if (saved) await widget.service.setCover(game.id, null);
+        _message('Capa removida para ${game.title}.');
+      } else if (result.candidate != null) {
+        final chosen = result.candidate!;
+        final resolvedUrl = await _covers.resolveSelectedUrl(chosen);
+        await _covers.setManualCover(
+          game.title,
+          resolvedUrl,
+          source: chosen.source,
+        );
+        if (saved) await widget.service.setCover(game.id, resolvedUrl);
+        _message('Capa de ${game.title} atualizada.');
+      }
+    } catch (_) {
+      _message('Não foi possível salvar a capa selecionada.');
     }
   }
 
@@ -176,7 +248,8 @@ class _LibraryScreenState extends State<LibraryScreen>
                           decoration: const InputDecoration(
                             labelText:
                                 'Pasta da Steam ou SteamLibrary (opcional)',
-                            helperText: 'Informe se a instalação estiver em outro local.',
+                            helperText:
+                                'Informe se a instalação estiver em outro local.',
                             helperMaxLines: 2,
                           ),
                         ),
@@ -266,8 +339,9 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   void _message(String text) {
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    }
   }
 
   Future<void> _launch(LibraryGame game, {bool fromAccount = false}) async {
@@ -277,7 +351,9 @@ class _LibraryScreenState extends State<LibraryScreen>
       if (fromAccount) await widget.service.importGames([game]);
       final recorded = await widget.service.launch(game);
       _message(
-        recorded ? 'Inicialização solicitada para ${game.title}.' : 'Inicialização solicitada. Não foi possível atualizar o histórico.',
+        recorded
+            ? 'Inicialização solicitada para ${game.title}.'
+            : 'Inicialização solicitada. Não foi possível atualizar o histórico.',
       );
     } catch (_) {
       _message(
@@ -315,6 +391,356 @@ class _LibraryScreenState extends State<LibraryScreen>
     return null;
   }
 
+  ({LibraryGame game, String badge})? _pickSpotlight(
+    List<LibraryGame> all,
+    Map<String, AccountGame> accounts,
+  ) {
+    if (all.isEmpty) return null;
+    final eligible = all
+        .where(
+          (g) =>
+              !LibraryCoverService.isLikelyNonGameTool(g.title) &&
+              _unavailableLabel(g) == null,
+        )
+        .toList();
+    if (eligible.isEmpty) return null;
+
+    final recent = eligible.where((g) => g.lastLaunchedAt != null).toList()
+      ..sort((a, b) => b.lastLaunchedAt!.compareTo(a.lastLaunchedAt!));
+    if (recent.isNotEmpty) {
+      return (game: recent.first, badge: 'CONTINUAR JOGANDO');
+    }
+
+    final favs = eligible.where((g) => g.favorite).toList();
+    if (favs.isNotEmpty) {
+      final withCover = favs.where((g) => _covers.coverFor(g) != null);
+      return (
+        game: withCover.isNotEmpty ? withCover.first : favs.first,
+        badge: 'FAVORITO',
+      );
+    }
+
+    final withCover = eligible
+        .where(
+          (g) =>
+              _covers.coverFor(g) != null &&
+              accounts[g.target]?.game.installed != false,
+        )
+        .toList();
+    if (withCover.isNotEmpty) {
+      return (game: withCover.first, badge: 'EM DESTAQUE');
+    }
+    return (game: eligible.first, badge: 'EM DESTAQUE');
+  }
+
+  Widget _buildSpotlightHero(
+    BuildContext context, {
+    required LibraryGame game,
+    required String badge,
+    required AccountGame? account,
+    required bool isSaved,
+  }) {
+    final theme = Theme.of(context);
+    final c = theme.colorScheme;
+    final coverUrl = _covers.coverFor(game);
+    final install = account?.game.installed == false;
+    final busy = _launching.contains(game.id);
+    final unavailable = _unavailableLabel(game);
+    final style = LibraryPlatformStyle.resolve(
+      game.source,
+      c,
+      local: game.local,
+      android: LibraryGame.androidPackage(game.target) != null,
+    );
+    final last = game.lastLaunchedAt?.toLocal();
+    final localization = MaterialLocalizations.of(context);
+    final metaLine = last != null
+        ? 'Última sessão: ${localization.formatShortDate(last)} às ${localization.formatTimeOfDay(TimeOfDay.fromDateTime(last))}'
+        : install
+        ? 'Disponível na conta ${game.source} para instalar'
+        : game.local
+        ? 'Instalado neste dispositivo'
+        : 'Pronto para iniciar via ${game.source}';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFF13151D),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+          ),
+          child: Stack(
+            children: [
+              // Ambient blurred cover backdrop
+              Positioned.fill(
+                child: coverUrl != null
+                    ? ImageFiltered(
+                        imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                        child: Transform.scale(
+                          scale: 1.15,
+                          child: Image.network(
+                            coverUrl,
+                            fit: BoxFit.cover,
+                            cacheWidth: 320,
+                            excludeFromSemantics: true,
+                            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                          ),
+                        ),
+                      )
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              style.tint.withValues(alpha: 0.28),
+                              const Color(0xFF13151D),
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      stops: const [0.0, 0.55, 1.0],
+                      colors: [
+                        const Color(0xEE0D0F16),
+                        const Color(0xC80E1018),
+                        const Color(0xEE0D0F16),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final compact = constraints.maxWidth < 640;
+                  final actionButtons = Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: busy || unavailable != null
+                            ? null
+                            : () => install
+                                  ? _openStore(account!.store)
+                                  : _launch(game, fromAccount: !isSaved),
+                        icon: Icon(
+                          busy
+                              ? Icons.hourglass_top
+                              : install
+                              ? Icons.download_rounded
+                              : Icons.play_arrow_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          busy
+                              ? 'Iniciando…'
+                              : install
+                              ? 'Instalar'
+                              : 'Jogar agora',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, 36),
+                          foregroundColor: Colors.white,
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.22),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        onPressed: () =>
+                            _details(game, account: account, saved: isSaved),
+                        child: const Text('Detalhes', style: TextStyle(fontSize: 13)),
+                      ),
+                    ],
+                  );
+
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: compact ? 12 : 14,
+                      vertical: compact ? 10 : 12,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            // Crisp poster preview
+                            Container(
+                              width: compact ? 54 : 64,
+                              height: compact ? 74 : 88,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.45),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: coverUrl != null
+                                    ? Image.network(
+                                        coverUrl,
+                                        fit: BoxFit.cover,
+                                        cacheWidth: 260,
+                                        errorBuilder: (_, _, _) => Container(
+                                          color: style.tint.withValues(
+                                            alpha: 0.22,
+                                          ),
+                                          child: Icon(
+                                            style.icon,
+                                            color: style.tint,
+                                            size: 24,
+                                          ),
+                                        ),
+                                      )
+                                    : Container(
+                                        color: style.tint.withValues(
+                                          alpha: 0.20,
+                                        ),
+                                        child: Icon(
+                                          style.icon,
+                                          color: style.tint,
+                                          size: 24,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: c.primary.withValues(alpha: 0.2),
+                                          borderRadius: BorderRadius.circular(5),
+                                          border: Border.all(
+                                            color: c.primary.withValues(alpha: 0.45),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          badge,
+                                          style: TextStyle(
+                                            color: Color.lerp(
+                                              c.primary,
+                                              Colors.white,
+                                              theme.brightness ==
+                                                      Brightness.dark
+                                                  ? 0.15
+                                                  : 0.65,
+                                            ),
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.6,
+                                          ),
+                                        ),
+                                      ),
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 5,
+                                            height: 5,
+                                            decoration: BoxDecoration(
+                                              color: style.tint,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            game.source,
+                                            style: const TextStyle(
+                                              color: Colors.white70,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    game.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleMedium?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.3,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    metaLine,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 11.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (!compact) ...[
+                              const SizedBox(width: 14),
+                              actionButtons,
+                            ],
+                          ],
+                        ),
+                        if (compact) ...[
+                          const SizedBox(height: 10),
+                          actionButtons,
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _details(
     LibraryGame game, {
     AccountGame? account,
@@ -322,77 +748,386 @@ class _LibraryScreenState extends State<LibraryScreen>
   }) => showDialog<void>(
     context: context,
     builder: (dialogContext) {
+      final theme = Theme.of(dialogContext);
+      final c = theme.colorScheme;
       final lastLaunch = game.lastLaunchedAt?.toLocal();
       final localization = MaterialLocalizations.of(dialogContext);
       final unavailable = _unavailableLabel(game);
-      return AlertDialog(
-        title: Text(game.title),
-        content: SizedBox(
-          width: 480,
+      final coverUrl = _covers.coverFor(game);
+      final install = account != null && !account.game.installed;
+      final style = LibraryPlatformStyle.resolve(
+        game.source,
+        c,
+        local: game.local,
+        android: LibraryGame.androidPackage(game.target) != null,
+      );
+
+      return Dialog(
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(22),
+          side: BorderSide(color: c.outlineVariant.withValues(alpha: 0.45)),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 540),
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(game.source),
-                if (account != null)
-                  Text(
-                    account.game.installed
-                        ? 'Instalado'
-                        : 'Disponível para instalar',
+                // Cinematic blurred cover header
+                SizedBox(
+                  height: 164,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (coverUrl != null)
+                        ImageFiltered(
+                          imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                          child: Transform.scale(
+                            scale: 1.15,
+                            child: Image.network(
+                              coverUrl,
+                              fit: BoxFit.cover,
+                              cacheWidth: 320,
+                              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                            ),
+                          ),
+                        )
+                      else
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                style.tint.withValues(alpha: 0.3),
+                                c.surfaceContainerLow,
+                              ],
+                            ),
+                          ),
+                        ),
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: const [0.0, 0.55, 1.0],
+                            colors: [
+                              c.surfaceContainerLow.withValues(alpha: 0.25),
+                              c.surfaceContainerLow.withValues(alpha: 0.88),
+                              c.surfaceContainerLow,
+                            ],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        top: 10,
+                        right: 10,
+                        child: IconButton.filledTonal(
+                          tooltip: 'Fechar',
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.black.withValues(
+                              alpha: 0.45,
+                            ),
+                            foregroundColor: Colors.white,
+                          ),
+                          onPressed: () => Navigator.pop(dialogContext),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        ),
+                      ),
+                      Positioned(
+                        left: 22,
+                        right: 56,
+                        bottom: 14,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Container(
+                              width: 86,
+                              height: 116,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(12),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.4),
+                                    blurRadius: 16,
+                                    offset: const Offset(0, 6),
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: coverUrl != null
+                                    ? Image.network(
+                                        coverUrl,
+                                        fit: BoxFit.cover,
+                                        cacheWidth: 300,
+                                        errorBuilder: (_, _, _) => Container(
+                                          color: style.tint.withValues(
+                                            alpha: 0.2,
+                                          ),
+                                          child: Icon(
+                                            style.icon,
+                                            color: style.tint,
+                                            size: 30,
+                                          ),
+                                        ),
+                                      )
+                                    : Container(
+                                        color: style.tint.withValues(
+                                          alpha: 0.18,
+                                        ),
+                                        child: Icon(
+                                          style.icon,
+                                          color: style.tint,
+                                          size: 30,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: style.tint.withValues(alpha: 0.18),
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          style.icon,
+                                          size: 13,
+                                          color: style.tint,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          game.source,
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                color: style.tint,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    game.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleLarge?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.4,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                const SizedBox(height: 16),
-                const Text('Destino de inicialização'),
-                SelectableText(game.target),
-                const SizedBox(height: 16),
-                const Text('Última solicitação de inicialização'),
-                Text(
-                  lastLaunch == null
-                      ? 'Nenhuma registrada'
-                      : '${localization.formatShortDate(lastLaunch)} · '
-                            '${localization.formatTimeOfDay(TimeOfDay.fromDateTime(lastLaunch))}',
                 ),
-                if (unavailable != null) Text(unavailable),
+
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 12, 22, 20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Metadata grid
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: c.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: c.outlineVariant.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Status',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: c.onSurfaceVariant,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        unavailable ??
+                                            (account != null
+                                                ? (account.game.installed
+                                                      ? 'Instalado'
+                                                      : 'Disponível para instalar')
+                                                : game.local
+                                                ? 'Executável local'
+                                                : 'Pronto via plataforma'),
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Última sessão',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: c.onSurfaceVariant,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        lastLaunch == null
+                                            ? 'Nunca iniciado'
+                                            : '${localization.formatShortDate(lastLaunch)} · '
+                                                  '${localization.formatTimeOfDay(TimeOfDay.fromDateTime(lastLaunch))}',
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const Divider(height: 20),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Destino de inicialização',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: c.onSurfaceVariant,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      SelectableText(
+                                        game.target,
+                                        style: theme.textTheme.bodySmall,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: 'Copiar destino',
+                                  icon: const Icon(
+                                    Icons.copy_rounded,
+                                    size: 16,
+                                  ),
+                                  onPressed: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: game.target),
+                                    );
+                                    _message('Destino copiado.');
+                                  },
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.end,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          TextButton.icon(
+                            onPressed: () {
+                              Navigator.pop(dialogContext);
+                              _pickCover(game, saved: saved);
+                            },
+                            icon: const Icon(
+                              Icons.photo_library_outlined,
+                              size: 16,
+                            ),
+                            label: Text(
+                              coverUrl == null ? 'Buscar capa' : 'Trocar capa',
+                            ),
+                          ),
+                          if (saved)
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 40),
+                              ),
+                              onPressed: () {
+                                Navigator.pop(dialogContext);
+                                _edit(game);
+                              },
+                              icon: const Icon(Icons.edit_outlined, size: 16),
+                              label: const Text('Editar'),
+                            ),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 40),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                              ),
+                            ),
+                            onPressed:
+                                unavailable != null ||
+                                    _launching.contains(game.id)
+                                ? null
+                                : () {
+                                    Navigator.pop(dialogContext);
+                                    if (install) {
+                                      _openStore(account.store);
+                                    } else {
+                                      _launch(game, fromAccount: !saved);
+                                    }
+                                  },
+                            icon: Icon(
+                              install
+                                  ? Icons.download_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 19,
+                            ),
+                            label: Text(install ? 'Ver instalação' : 'Jogar'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Fechar'),
-          ),
-          if (saved)
-            OutlinedButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-                _edit(game);
-              },
-              child: const Text('Editar'),
-            ),
-          FilledButton.icon(
-            onPressed: unavailable != null || _launching.contains(game.id)
-                ? null
-                : () {
-                    Navigator.pop(dialogContext);
-                    if (account != null && !account.game.installed) {
-                      _openStore(account.store);
-                    } else {
-                      _launch(game, fromAccount: !saved);
-                    }
-                  },
-            icon: Icon(
-              account != null && !account.game.installed
-                  ? Icons.download_rounded
-                  : Icons.play_arrow_rounded,
-            ),
-            label: Text(
-              account != null && !account.game.installed
-                  ? 'Ver instalação'
-                  : 'Jogar',
-            ),
-          ),
-        ],
       );
     },
   );
@@ -426,10 +1161,131 @@ class _LibraryScreenState extends State<LibraryScreen>
     }
   }
 
+  Widget _buildFilterPill({
+    required ColorScheme c,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    IconData? icon,
+    Color? dotColor,
+    String? count,
+  }) {
+    return Material(
+      color: selected ? c.primaryContainer : c.surface,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected
+                  ? c.primary.withValues(alpha: 0.45)
+                  : c.outlineVariant.withValues(alpha: 0.4),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (dotColor != null) ...[
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ] else if (icon != null) ...[
+                Icon(
+                  icon,
+                  size: 14,
+                  color: selected ? c.onPrimaryContainer : c.onSurfaceVariant,
+                ),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? c.onPrimaryContainer : c.onSurface,
+                ),
+              ),
+              if (count != null) ...[
+                const SizedBox(width: 5),
+                Text(
+                  count,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: selected
+                        ? c.onPrimaryContainer.withValues(alpha: 0.78)
+                        : c.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildViewToggle(ColorScheme c) => Container(
+    height: 40,
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: c.surface,
+      borderRadius: BorderRadius.circular(11),
+      border: Border.all(color: c.outlineVariant.withValues(alpha: 0.4)),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (isList, icon, tooltip) in const [
+          (false, Icons.grid_view_rounded, 'Grade de capas'),
+          (true, Icons.view_list_rounded, 'Lista detalhada'),
+        ])
+          Tooltip(
+            message: tooltip,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => setState(() => _listView = isList),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                width: 34,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: _listView == isList
+                      ? c.primaryContainer
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Icon(
+                  icon,
+                  size: 17,
+                  color: _listView == isList
+                      ? c.onPrimaryContainer
+                      : c.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: Listenable.merge([widget.service, _accounts]),
+    animation: Listenable.merge([widget.service, _accounts, _covers]),
     builder: (context, _) {
+      final theme = Theme.of(context);
+      final c = theme.colorScheme;
       final accounts = {
         if (supportsStoreAccounts)
           for (final entry in _accounts.games)
@@ -456,10 +1312,16 @@ class _LibraryScreenState extends State<LibraryScreen>
               target: entry.key,
             ),
       ];
+      _scheduleAutoCoverFetch(all);
+
       final mobileGames = _mobileScan == null
           ? const <LibraryGame>[]
           : _newGames(_mobileScan!);
-      final sources = all.map((g) => g.source).toSet().toList()..sort();
+      final sourceCounts = <String, int>{};
+      for (final g in all) {
+        sourceCounts[g.source] = (sourceCounts[g.source] ?? 0) + 1;
+      }
+      final sources = sourceCounts.keys.toList()..sort();
       final active = sources.contains(_source) ? _source : null;
       final games = all
           .where(
@@ -496,6 +1358,14 @@ class _LibraryScreenState extends State<LibraryScreen>
           _LibrarySort.recent => byRecent == 0 ? byTitle : byRecent,
         };
       });
+
+      final hasActiveFilters =
+          _query.isNotEmpty || active != null || _filter != _LibraryFilter.all;
+      final spotlight = !hasActiveFilters
+          ? _pickSpotlight(all, accounts)
+          : null;
+      final gutter = MediaQuery.sizeOf(context).width < 600 ? 16.0 : 28.0;
+
       Widget gameTile(BuildContext context, int index) {
         final game = games[index];
         final account = accounts[game.target];
@@ -506,6 +1376,8 @@ class _LibraryScreenState extends State<LibraryScreen>
           game: game,
           compact: _listView,
           busy: _launching.contains(game.id),
+          coverUrl: _covers.coverFor(game),
+          loadingCover: _covers.isLoadingCover(game),
           unavailableLabel: _unavailableLabel(game),
           installAction: install,
           onPlay: () => install
@@ -513,6 +1385,7 @@ class _LibraryScreenState extends State<LibraryScreen>
               : _launch(game, fromAccount: !isSaved),
           onDetails: () => _details(game, account: account, saved: isSaved),
           onFavorite: () => _toggleFavorite(game),
+          onPickCover: () => _pickCover(game, saved: isSaved),
           onEdit: isSaved ? () => _edit(game) : null,
           onRemove: isSaved ? () => _remove(game) : null,
         );
@@ -522,74 +1395,273 @@ class _LibraryScreenState extends State<LibraryScreen>
         key: const PageStorageKey('library'),
         slivers: [
           SliverPadding(
-            padding: const EdgeInsets.all(24),
+            padding: EdgeInsets.fromLTRB(gutter, 14, gutter, 10),
             sliver: SliverToBoxAdapter(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  PageIntro(
-                    title: 'Biblioteca de jogos',
-                    description:
-                        '${all.length} jogos · ${sources.length} plataformas',
-                    actions: [
-                      if (supportsStoreAccounts)
-                        OutlinedButton.icon(
-                          onPressed: _accounts.loading
-                              ? null
-                              : _refreshAccounts,
-                          icon: const Icon(Icons.sync_rounded),
-                          label: Text(
-                            _accounts.loading
-                                ? 'Atualizando lojas…'
-                                : 'Atualizar jogos das contas',
-                          ),
-                        ),
-                      if (supportsStoreAccounts)
-                        OutlinedButton.icon(
-                          onPressed: () => Navigator.of(context).push<void>(
-                            MaterialPageRoute(
-                              builder: (_) =>
-                                  StoreScreen(library: widget.service),
+                  // Modern slim header bar
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final wide = constraints.maxWidth >= 680;
+                      final titleRow = Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Text(
+                            'Biblioteca',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.6,
+                              fontSize: 22,
                             ),
                           ),
-                          icon: const Icon(Icons.storefront_outlined),
-                          label: const Text('Lojas e compatibilidade'),
-                        ),
-                      FilledButton.icon(
-                        onPressed: () => _edit(),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Adicionar jogo'),
-                      ),
-                      FilledButton.tonalIcon(
-                        onPressed: playable.isEmpty
-                            ? null
-                            : () => GameRouletteDialog.show(context, playable),
-                        icon: const Icon(Icons.casino_rounded),
-                        label: const Text('Sortear jogo'),
-                      ),
-                      if (supportsGameScan || MobileGameLauncher.supported)
-                        OutlinedButton.icon(
-                          onPressed: _scanning ? null : _scan,
-                          icon: _scanning
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.travel_explore),
-                          label: Text(
-                            _scanning
-                                ? 'Buscando jogos…'
-                                : MobileGameLauncher.supported
-                                ? 'Adicionar jogos do celular'
-                                : 'Importar jogos instalados',
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.surfaceContainerHigh,
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Text(
+                              '${all.length}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: c.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
-                        ),
-                    ],
+                        ],
+                      );
+
+                      final actions = Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 34),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                            ),
+                            onPressed: () => _edit(),
+                            icon: const Icon(Icons.add_rounded, size: 16),
+                            label: const Text('Adicionar', style: TextStyle(fontSize: 12.5)),
+                          ),
+                          if (supportsGameScan || MobileGameLauncher.supported)
+                            FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 34),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                              ),
+                              onPressed: _scanning ? null : _scan,
+                              icon: _scanning
+                                  ? const SizedBox(
+                                      width: 13,
+                                      height: 13,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.travel_explore_rounded,
+                                      size: 15,
+                                    ),
+                              label: Text(
+                                _scanning
+                                    ? 'Buscando…'
+                                    : MobileGameLauncher.supported
+                                    ? 'Celular'
+                                    : 'Importar',
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 34),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                            ),
+                            onPressed: _covers.fetching
+                                ? null
+                                : () => _refreshCovers(all, force: true),
+                            icon: _covers.fetching
+                                ? const SizedBox(
+                                    width: 13,
+                                    height: 13,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(
+                                    Icons.photo_library_outlined,
+                                    size: 15,
+                                  ),
+                            label: Text(
+                              _covers.fetching
+                                  ? '${_covers.completedCount}/${_covers.totalCount}'
+                                  : 'Capas',
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                          ),
+                          Tooltip(
+                            message: 'Sortear jogo',
+                            child: SizedBox(
+                              width: 34,
+                              height: 34,
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(34, 34),
+                                  padding: EdgeInsets.zero,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(9),
+                                  ),
+                                ),
+                                onPressed: playable.isEmpty
+                                    ? null
+                                    : () => GameRouletteDialog.show(
+                                        context,
+                                        playable,
+                                      ),
+                                child: const Icon(
+                                  Icons.casino_outlined,
+                                  size: 16,
+                                ),
+                              ),
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            tooltip: 'Mais opções',
+                            onSelected: (action) async {
+                              switch (action) {
+                                case 'refresh_accounts':
+                                  await _refreshAccounts();
+                                case 'stores':
+                                  if (!context.mounted) return;
+                                  await Navigator.of(context).push<void>(
+                                    MaterialPageRoute(
+                                      builder: (_) => StoreScreen(
+                                        library: widget.service,
+                                      ),
+                                    ),
+                                  );
+                                case 'clear_covers':
+                                  await _covers.clearCache();
+                                  _lastCoverSyncKey = null;
+                                  _message('Cache de capas limpo.');
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              if (supportsStoreAccounts) ...[
+                                PopupMenuItem(
+                                  value: 'refresh_accounts',
+                                  enabled: !_accounts.loading,
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: const Icon(
+                                      Icons.sync_rounded,
+                                      size: 18,
+                                    ),
+                                    title: Text(
+                                      _accounts.loading
+                                          ? 'Atualizando lojas…'
+                                          : 'Atualizar jogos das contas',
+                                    ),
+                                  ),
+                                ),
+                                const PopupMenuItem(
+                                  value: 'stores',
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: Icon(
+                                      Icons.storefront_outlined,
+                                      size: 18,
+                                    ),
+                                    title: Text('Lojas e compatibilidade'),
+                                  ),
+                                ),
+                                const PopupMenuDivider(),
+                              ],
+                              const PopupMenuItem(
+                                value: 'clear_covers',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(
+                                    Icons.cleaning_services_outlined,
+                                    size: 18,
+                                  ),
+                                  title: Text('Limpar cache de capas'),
+                                ),
+                              ),
+                            ],
+                            child: Container(
+                              height: 34,
+                              width: 34,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(9),
+                                border: Border.all(
+                                  color: c.outlineVariant.withValues(
+                                    alpha: 0.7,
+                                  ),
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.more_horiz_rounded,
+                                size: 17,
+                                color: c.onSurface,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+
+                      if (wide) {
+                        return Row(
+                          children: [
+                            Expanded(child: titleRow),
+                            const SizedBox(width: 12),
+                            actions,
+                          ],
+                        );
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [titleRow, const SizedBox(height: 10), actions],
+                      );
+                    },
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 12),
+
+                  // Spotlight featured hero banner
+                  if (spotlight != null)
+                    _buildSpotlightHero(
+                      context,
+                      game: spotlight.game,
+                      badge: spotlight.badge,
+                      account: accounts[spotlight.game.target],
+                      isSaved: saved.containsKey(spotlight.game.target),
+                    ),
+
                   if (MobileGameLauncher.supported &&
                       (_mobileScan != null || _mobileScanError != null)) ...[
                     SectionPanel(
@@ -626,116 +1698,295 @@ class _LibraryScreenState extends State<LibraryScreen>
                   ],
                   if (defaultTargetPlatform == TargetPlatform.iOS)
                     const Padding(
-                      padding: EdgeInsets.only(bottom: 16),
+                      padding: EdgeInsets.only(bottom: 12),
                       child: Text(
                         'No iPhone, adicione jogos por um link de abertura compatível fornecido pelo jogo. O iOS não permite listar todos os aplicativos instalados.',
                       ),
                     ),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          CollectionSearchField(
-                            controller: _searchController,
-                            hint: 'Buscar na biblioteca',
-                            onChanged: (value) => setState(
-                              () => _query = value.trim().toLowerCase(),
-                            ),
+
+                  // Floating modern search + sort + density + view bar
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final narrow = constraints.maxWidth < 580;
+                      final searchField = SizedBox(
+                        height: 40,
+                        child: TextField(
+                          controller: _searchController,
+                          textInputAction: TextInputAction.search,
+                          onChanged: (value) => setState(
+                            () => _query = value.trim().toLowerCase(),
                           ),
-                          const SizedBox(height: 16),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final (filter, label) in [
-                                (_LibraryFilter.all, 'Todos os jogos'),
-                                (_LibraryFilter.favorites, 'Favoritos'),
-                                (_LibraryFilter.recent, 'Recentes'),
-                                if (supportsStoreAccounts) ...[
-                                  (
-                                    _LibraryFilter.installed,
-                                    'Instalados pelas lojas',
-                                  ),
-                                  (_LibraryFilter.available, 'Para instalar'),
-                                ],
-                              ])
-                                ChoiceChip(
-                                  label: Text(label),
-                                  selected: _filter == filter,
-                                  onSelected: (_) =>
-                                      setState(() => _filter = filter),
-                                ),
-                            ],
-                          ),
-                          if (sources.isNotEmpty) const SizedBox(height: 8),
-                          if (sources.isNotEmpty)
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                ChoiceChip(
-                                  label: const Text('Todas as plataformas'),
-                                  selected: active == null,
-                                  onSelected: (_) =>
-                                      setState(() => _source = null),
-                                ),
-                                for (final source in sources)
-                                  ChoiceChip(
-                                    label: Text(source),
-                                    selected: source == active,
-                                    onSelected: (_) =>
-                                        setState(() => _source = source),
-                                  ),
-                              ],
+                          style: theme.textTheme.bodyMedium,
+                          decoration: InputDecoration(
+                            hintText: 'Buscar na biblioteca…',
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
                             ),
-                          if (all.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: Wrap(
-                                spacing: 12,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  Text(
-                                    '${games.length} de ${all.length} jogos',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall,
-                                  ),
-                                  PopupMenuButton<_LibrarySort>(
-                                    tooltip: 'Ordenar jogos',
-                                    initialValue: sort,
-                                    onSelected: (value) =>
-                                        setState(() => _sort = value),
-                                    itemBuilder: (_) => [
-                                      for (final option in _LibrarySort.values)
-                                        PopupMenuItem(
-                                          value: option,
-                                          child: Text(option.label),
-                                        ),
-                                    ],
-                                    icon: const Icon(Icons.sort_rounded),
-                                  ),
-                                  IconButton(
-                                    tooltip: _listView
-                                        ? 'Exibir grade'
-                                        : 'Exibir lista',
-                                    onPressed: () =>
-                                        setState(() => _listView = !_listView),
-                                    icon: Icon(
-                                      _listView
-                                          ? Icons.grid_view_rounded
-                                          : Icons.view_list_rounded,
-                                    ),
-                                  ),
-                                ],
+                            fillColor: c.surface,
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(11),
+                              borderSide: BorderSide(
+                                color: c.outlineVariant.withValues(alpha: 0.4),
                               ),
                             ),
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              size: 19,
+                              color: c.onSurfaceVariant,
+                            ),
+                            suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                              valueListenable: _searchController,
+                              builder: (context, value, _) => value.text.isEmpty
+                                  ? const SizedBox.shrink()
+                                  : IconButton(
+                                      tooltip: 'Limpar busca',
+                                      icon: const Icon(
+                                        Icons.close_rounded,
+                                        size: 17,
+                                      ),
+                                      onPressed: () {
+                                        _searchController.clear();
+                                        setState(() => _query = '');
+                                      },
+                                    ),
+                            ),
+                          ),
+                        ),
+                      );
+
+                      final sortMenu = PopupMenuButton<_LibrarySort>(
+                        tooltip: 'Ordenar jogos',
+                        initialValue: sort,
+                        onSelected: (value) => setState(() => _sort = value),
+                        itemBuilder: (_) => [
+                          for (final option in _LibrarySort.values)
+                            PopupMenuItem(
+                              value: option,
+                              child: Text(option.label),
+                            ),
+                        ],
+                        child: Container(
+                          height: 40,
+                          padding: const EdgeInsets.symmetric(horizontal: 11),
+                          decoration: BoxDecoration(
+                            color: c.surface,
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(
+                              color: c.outlineVariant.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.sort_rounded,
+                                size: 16,
+                                color: c.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                sort.shortLabel,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 16,
+                                color: c.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+
+                      final densityToggle = !_listView
+                          ? Tooltip(
+                              message: _denseGrid
+                                  ? 'Capas maiores'
+                                  : 'Mais capas por linha',
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(11),
+                                onTap: () =>
+                                    setState(() => _denseGrid = !_denseGrid),
+                                child: Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: _denseGrid
+                                        ? c.primaryContainer
+                                        : c.surface,
+                                    borderRadius: BorderRadius.circular(11),
+                                    border: Border.all(
+                                      color: _denseGrid
+                                          ? c.primary.withValues(alpha: 0.45)
+                                          : c.outlineVariant.withValues(
+                                              alpha: 0.4,
+                                            ),
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    _denseGrid
+                                        ? Icons.view_module_rounded
+                                        : Icons.grid_on_rounded,
+                                    size: 18,
+                                    color: _denseGrid
+                                        ? c.onPrimaryContainer
+                                        : c.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : null;
+
+                      if (narrow) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            searchField,
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                sortMenu,
+                                const Spacer(),
+                                if (densityToggle != null) ...[
+                                  densityToggle,
+                                  const SizedBox(width: 8),
+                                ],
+                                _buildViewToggle(c),
+                              ],
+                            ),
+                          ],
+                        );
+                      }
+
+                      return Row(
+                        children: [
+                          Expanded(child: searchField),
+                          const SizedBox(width: 8),
+                          sortMenu,
+                          if (densityToggle != null) ...[
+                            const SizedBox(width: 8),
+                            densityToggle,
+                          ],
+                          const SizedBox(width: 8),
+                          _buildViewToggle(c),
+                        ],
+                      );
+                    },
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Sleek single-row horizontally scrollable filter pill strip
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final (filter, label, icon) in [
+                          (_LibraryFilter.all, 'Todos', Icons.apps_rounded),
+                          (
+                            _LibraryFilter.favorites,
+                            'Favoritos',
+                            Icons.star_rounded,
+                          ),
+                          (
+                            _LibraryFilter.recent,
+                            'Recentes',
+                            Icons.history_rounded,
+                          ),
+                          if (supportsStoreAccounts) ...[
+                            (
+                              _LibraryFilter.installed,
+                              'Instalados',
+                              Icons.check_circle_outline_rounded,
+                            ),
+                            (
+                              _LibraryFilter.available,
+                              'Para instalar',
+                              Icons.download_rounded,
+                            ),
+                          ],
+                        ]) ...[
+                          _buildFilterPill(
+                            c: c,
+                            label: label,
+                            icon: icon,
+                            selected: _filter == filter,
+                            onTap: () => setState(() => _filter = filter),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        if (sources.isNotEmpty) ...[
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: Container(
+                              width: 1,
+                              height: 18,
+                              color: c.outlineVariant.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          for (final source in sources) ...[
+                            Builder(
+                              builder: (context) {
+                                final style = LibraryPlatformStyle.resolve(
+                                  source,
+                                  c,
+                                );
+                                final count = sourceCounts[source] ?? 0;
+                                return _buildFilterPill(
+                                  c: c,
+                                  label: style.shortLabel,
+                                  dotColor: style.tint,
+                                  count: '$count',
+                                  selected: source == active,
+                                  onTap: () => setState(
+                                    () => _source = source == active
+                                        ? null
+                                        : source,
+                                  ),
+                                );
+                              },
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+
+                  if (hasActiveFilters && all.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Row(
+                        children: [
+                          Text(
+                            'Exibindo ${games.length} de ${all.length} jogos',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                            ),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {
+                                _query = '';
+                                _source = null;
+                                _filter = _LibraryFilter.all;
+                              });
+                            },
+                            child: const Text('Limpar filtros'),
+                          ),
                         ],
                       ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -747,7 +1998,7 @@ class _LibraryScreenState extends State<LibraryScreen>
                 child: AppEmptyState(
                   icon: all.isEmpty
                       ? Icons.sports_esports_outlined
-                      : Icons.search_off,
+                      : Icons.search_off_rounded,
                   title: all.isEmpty
                       ? 'Sua biblioteca começa com seu primeiro jogo.'
                       : 'Nenhum jogo encontrado.',
@@ -761,7 +2012,7 @@ class _LibraryScreenState extends State<LibraryScreen>
             )
           else
             SliverPadding(
-              padding: const EdgeInsets.fromLTRB(24, 0, 24, 32),
+              padding: EdgeInsets.fromLTRB(gutter, 4, gutter, 36),
               sliver: _listView
                   ? SliverList.separated(
                       itemCount: games.length,
@@ -770,23 +2021,32 @@ class _LibraryScreenState extends State<LibraryScreen>
                     )
                   : SliverLayoutBuilder(
                       builder: (context, constraints) {
-                        final scale = MediaQuery.textScalerOf(context).scale(1);
-                        final columns =
-                            ((constraints.crossAxisExtent + 12) /
-                                    (280 * scale.clamp(1.0, 1.5) + 12))
+                        final gap = _denseGrid ? 12.0 : 16.0;
+                        final scale = MediaQuery.textScalerOf(
+                          context,
+                        ).scale(1).clamp(1.0, 1.8);
+                        final baseWidth = _denseGrid
+                            ? (constraints.crossAxisExtent < 500 ? 136.0 : 156.0)
+                            : (constraints.crossAxisExtent < 500
+                                  ? 156.0
+                                  : 192.0);
+                        final fitted =
+                            ((constraints.crossAxisExtent + gap) /
+                                    (baseWidth * scale.clamp(1.0, 1.3) + gap))
                                 .floor();
+                        final columns = fitted.clamp(
+                          constraints.crossAxisExtent < 340 ? 1 : 2,
+                          _denseGrid ? 9 : 7,
+                        );
+                        final aspectRatio = (0.71 / scale.clamp(1.0, 1.3))
+                            .clamp(0.54, 0.72);
                         return SliverGrid.builder(
                           gridDelegate:
                               SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: columns < 1 ? 1 : columns,
-                                mainAxisExtent:
-                                    242 +
-                                    (MediaQuery.textScalerOf(context).scale(1) -
-                                                1)
-                                            .clamp(0, 3) *
-                                        130,
-                                mainAxisSpacing: 12,
-                                crossAxisSpacing: 12,
+                                crossAxisCount: columns,
+                                childAspectRatio: aspectRatio,
+                                mainAxisSpacing: gap,
+                                crossAxisSpacing: gap,
                               ),
                           itemCount: games.length,
                           itemBuilder: gameTile,
@@ -833,11 +2093,12 @@ class _ScanResultsDialogState extends State<_ScanResultsDialog> {
       await widget.service.importGames(games);
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _saving = false;
           _error = 'Não foi possível salvar os jogos. Tente novamente.';
         });
+      }
     }
   }
 
@@ -887,8 +2148,9 @@ class _ScanResultsDialogState extends State<_ScanResultsDialog> {
                       ? null
                       : (value) => setState(() {
                           _selected.clear();
-                          if (value == true)
+                          if (value == true) {
                             _selected.addAll(widget.games.map((g) => g.id));
+                          }
                         }),
                 ),
               Flexible(
@@ -992,6 +2254,7 @@ class _LibraryGameDialogState extends State<_LibraryGameDialog> {
             : 'Steam'),
   );
   late final _target = TextEditingController(text: widget.game?.target);
+  late final _coverUrl = TextEditingController(text: widget.game?.coverUrl);
   late bool _local = widget.game?.local ?? false;
   bool _saving = false;
   String? _error;
@@ -1001,6 +2264,7 @@ class _LibraryGameDialogState extends State<_LibraryGameDialog> {
     _title.dispose();
     _source.dispose();
     _target.dispose();
+    _coverUrl.dispose();
     super.dispose();
   }
 
@@ -1020,16 +2284,18 @@ class _LibraryGameDialogState extends State<_LibraryGameDialog> {
           source: _source.text.trim(),
           target: _target.text.trim(),
           local: _local,
+          coverUrl: LibraryGame.sanitizeCoverUrl(_coverUrl.text),
         ),
         preserveActivity: widget.game != null,
       );
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _saving = false;
           _error = 'Não foi possível salvar. Tente novamente.';
         });
+      }
     }
   }
 
@@ -1124,6 +2390,20 @@ class _LibraryGameDialogState extends State<_LibraryGameDialog> {
                   ),
                   validator: (v) =>
                       LibraryGame.validateTarget(v ?? '', local: _local),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _coverUrl,
+                  enabled: !_saving,
+                  autocorrect: false,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'URL da capa (opcional)',
+                    hintText: 'https://...',
+                    helperText:
+                        'Deixe em branco para buscar a capa automaticamente.',
+                  ),
+                  validator: LibraryGame.validateCoverUrl,
                 ),
                 const SizedBox(height: 16),
                 const Text(
