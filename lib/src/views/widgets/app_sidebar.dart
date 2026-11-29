@@ -249,7 +249,6 @@ class _SidebarNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final c = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
     final activeBg = isDark

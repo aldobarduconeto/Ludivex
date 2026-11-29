@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../models/game_deal.dart';
 import '../models/store_region.dart';
 import 'public_store_catalogs.dart';
