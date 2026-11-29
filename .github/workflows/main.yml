@@ -3,7 +3,7 @@ name: Ludivex - Multi-Platform Build & Release
 on:
   push:
     tags:
-      - 'v1.1s.0'
+      - 'v*'
   workflow_dispatch:
 
 jobs:
@@ -151,7 +151,7 @@ jobs:
             Ludivex.ipa
 
   # ------------------------------------------------------
-  # 4. Linux (.deb)
+  # 4. Linux (.deb, .rpm, .flatpak)
   # ------------------------------------------------------
   build-linux:
     runs-on: ubuntu-latest
@@ -168,7 +168,7 @@ jobs:
       - name: Instalar dependências do Linux
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev libwebkit2gtk-4.1-dev
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libstdc++-12-dev libwebkit2gtk-4.1-dev rpm flatpak ostree
           flutter pub get
 
       - name: Build para Linux
@@ -187,23 +187,98 @@ jobs:
           ln -s /opt/ludivex/ludivex "$package/usr/bin/ludivex"
 
           cat > "$package/DEBIAN/control" <<EOF
-          Package: ludivex
-          Version: $version
-          Architecture: $arch
-          Maintainer: Ludivex <aldobarduconeto@users.noreply.github.com>
-          Depends: libgtk-3-0, libstdc++6, libwebkit2gtk-4.1-0
-          Section: games
-          Priority: optional
-          Description: Ludivex game library and deals
-          EOF
+Package: ludivex
+Version: $version
+Architecture: $arch
+Maintainer: Ludivex <aldobarduconeto@users.noreply.github.com>
+Depends: libgtk-3-0, libstdc++6, libwebkit2gtk-4.1-0
+Section: games
+Priority: optional
+Description: Ludivex game library and deals
+EOF
 
           dpkg-deb --root-owner-group --build "$package" Ludivex.deb
 
-      - name: Upload do pacote DEB
+      - name: Gerar pacote RPM
+        run: |
+          version=$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d'+' -f1)
+          build_num=$(awk '/^version:/ {print $2}' pubspec.yaml | cut -d'+' -f2 -s)
+          release_val="${build_num:-1}"
+          bundle="$(pwd)/build/linux/x64/release/bundle"
+          rpm_root="$(pwd)/build/rpm"
+
+          mkdir -p "$rpm_root"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+
+          cat > "$rpm_root/SPECS/ludivex.spec" <<EOF
+Name: ludivex
+Version: $version
+Release: $release_val%{?dist}
+Summary: All your games. One place.
+License: Proprietary
+AutoReqProv: no
+Requires: gtk3, webkit2gtk4.1
+
+%description
+Ludivex game library and deals
+
+%install
+mkdir -p %{buildroot}/opt/ludivex
+mkdir -p %{buildroot}/usr/bin
+mkdir -p %{buildroot}/usr/share
+cp -a $bundle/{ludivex,lib,data} %{buildroot}/opt/ludivex/
+cp -a $bundle/share/. %{buildroot}/usr/share/
+ln -sf /opt/ludivex/ludivex %{buildroot}/usr/bin/ludivex
+
+%files
+/opt/ludivex
+/usr/bin/ludivex
+/usr/share/*
+
+EOF
+
+          rpmbuild --define "_topdir $rpm_root" -bb "$rpm_root/SPECS/ludivex.spec"
+          cp "$rpm_root"/RPMS/*/*.rpm Ludivex.rpm
+
+      - name: Gerar pacote Flatpak (.flatpak)
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.freedesktop.Platform//24.08 || true
+
+          bundle="build/linux/x64/release/bundle"
+          flatpak_dir="build/flatpak"
+          mkdir -p "$flatpak_dir"/files/{bin,share/metainfo}
+          cp -a "$bundle"/ludivex "$flatpak_dir/files/bin/"
+          cp -a "$bundle"/lib "$flatpak_dir/files/bin/"
+          cp -a "$bundle"/data "$flatpak_dir/files/bin/"
+          cp -a "$bundle"/share/. "$flatpak_dir/files/share/"
+          if [ -f linux/com.awesome.gamehub.metainfo.xml ]; then
+            cp linux/com.awesome.gamehub.metainfo.xml "$flatpak_dir/files/share/metainfo/"
+          fi
+
+          flatpak build-init "$flatpak_dir" com.awesome.gamehub org.freedesktop.Platform org.freedesktop.Platform 24.08
+
+          flatpak build-finish \
+            --command=ludivex \
+            --share=ipc \
+            --socket=fallback-x11 \
+            --socket=wayland \
+            --socket=pulseaudio \
+            --share=network \
+            --device=dri \
+            --talk-name=org.freedesktop.Notifications \
+            "$flatpak_dir"
+
+          flatpak build-export repo "$flatpak_dir"
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo Ludivex.flatpak com.awesome.gamehub
+
+      - name: Upload dos pacotes Linux (DEB, RPM, Flatpak)
         uses: actions/upload-artifact@v4
         with:
           name: Ludivex-Linux
-          path: Ludivex.deb
+          path: |
+            Ludivex.deb
+            Ludivex.rpm
+            Ludivex.flatpak
           if-no-files-found: error
 
   # ------------------------------------------------------
@@ -227,7 +302,9 @@ jobs:
           cp artifacts/Ludivex-Windows-Setup/Ludivex-Setup.exe release_assets/Ludivex-Setup.exe || true
           cp artifacts/Ludivex-Apple/Ludivex.dmg release_assets/Ludivex.dmg || true
           cp artifacts/Ludivex-Apple/Ludivex.ipa release_assets/Ludivex.ipa || true
-          cp artifacts/Ludivex-Linux/Ludivex.deb release_assets/Ludivex.deb
+          cp artifacts/Ludivex-Linux/Ludivex.deb release_assets/Ludivex.deb || true
+          cp artifacts/Ludivex-Linux/Ludivex.rpm release_assets/Ludivex.rpm || true
+          cp artifacts/Ludivex-Linux/Ludivex.flatpak release_assets/Ludivex.flatpak || true
 
       - name: Criar GitHub Release
         uses: softprops/action-gh-release@v2

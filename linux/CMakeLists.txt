@@ -101,6 +101,10 @@ install(FILES "${CMAKE_BINARY_DIR}/${APPLICATION_ID}.desktop"
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../assets/branding/linux_icon.png"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/share/icons/hicolor/512x512/apps"
   RENAME "${APPLICATION_ID}.png" COMPONENT Runtime)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/com.awesome.gamehub.metainfo.xml")
+  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/com.awesome.gamehub.metainfo.xml"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/share/metainfo" COMPONENT Runtime)
+endif()
 
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
