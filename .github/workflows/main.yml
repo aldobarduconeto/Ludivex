@@ -249,7 +249,11 @@ jobs:
 
           bundle="build/linux/x64/release/bundle"
           flatpak_dir="build/flatpak"
-          mkdir -p "$flatpak_dir"/files/{bin,share/metainfo}
+
+          rm -rf "$flatpak_dir" repo
+          flatpak build-init "$flatpak_dir" com.awesome.gamehub org.freedesktop.Platform org.freedesktop.Platform 24.08
+
+          mkdir -p "$flatpak_dir"/files/bin "$flatpak_dir"/files/share/metainfo
           cp -a "$bundle"/ludivex "$flatpak_dir/files/bin/"
           cp -a "$bundle"/lib "$flatpak_dir/files/bin/"
           cp -a "$bundle"/data "$flatpak_dir/files/bin/"
@@ -257,8 +261,6 @@ jobs:
           if [ -f linux/com.awesome.gamehub.metainfo.xml ]; then
             cp linux/com.awesome.gamehub.metainfo.xml "$flatpak_dir/files/share/metainfo/"
           fi
-
-          flatpak build-init "$flatpak_dir" com.awesome.gamehub org.freedesktop.Platform org.freedesktop.Platform 24.08
 
           flatpak build-finish \
             --command=ludivex \

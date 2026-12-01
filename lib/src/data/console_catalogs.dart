@@ -93,7 +93,9 @@ class ConsoleCatalogs {
             'https://store.playstation.com/${region.lowerLocale}/product/$id',
         'source': 'PlayStation Store · ${region.label}',
       });
-      if (!discountedOnly || deal.discount > 0) deals.add(deal);
+      if (!discountedOnly || deal.discount > 0 || deal.isFree) {
+        deals.add(deal);
+      }
     }
     final info = grid['pageInfo'] as Map? ?? {};
     final size = (info['size'] as num?)?.toInt() ?? 24;
@@ -236,7 +238,7 @@ class ConsoleCatalogs {
         if (expiry != null) 'expiresAt': expiry.toIso8601String(),
         'source': 'Xbox Store · ${region.label}',
       });
-      if (discountedOnly && deal.discount <= 0) continue;
+      if (discountedOnly && deal.discount <= 0 && !deal.isFree) continue;
       if (!deals.containsKey(id) || deals[id]!.currentPrice > deal.currentPrice)
         deals[id] = deal;
     }

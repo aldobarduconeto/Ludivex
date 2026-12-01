@@ -245,6 +245,65 @@ class _DevicesScreenState extends State<DevicesScreen>
                             style: TextStyle(color: theme.colorScheme.error),
                           ),
                         ],
+                        if (service.devices.any((d) => d.isLowBattery)) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEF4444).withValues(
+                                alpha: 0.12,
+                              ),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(
+                                color: const Color(0xFFEF4444).withValues(
+                                  alpha: 0.4,
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.battery_alert_rounded,
+                                  color: Color(0xFFEF4444),
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text.rich(
+                                    TextSpan(
+                                      children: [
+                                        const TextSpan(
+                                          text: 'Atenção à bateria: ',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            color: Color(0xFFEF4444),
+                                          ),
+                                        ),
+                                        TextSpan(
+                                          text: service.devices
+                                              .where((d) => d.isLowBattery)
+                                              .map(
+                                                (d) =>
+                                                    '${d.name} (${d.batteryDescription})',
+                                              )
+                                              .join(', '),
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            color: theme.colorScheme.onSurface,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         if (service.devices.isNotEmpty) ...[
                           const SizedBox(height: 12),
                           Wrap(

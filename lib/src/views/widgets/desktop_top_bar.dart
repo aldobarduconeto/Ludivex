@@ -159,14 +159,14 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                     height: 38,
                     decoration: BoxDecoration(
                       color: isDark
-                          ? const Color(0xFF1A1C24).withValues(alpha: 0.88)
+                          ? const Color(0xFF090B10).withValues(alpha: 0.94)
                           : const Color(0xFFE8E8EE).withValues(alpha: 0.88),
                       border: Border(
                         bottom: BorderSide(
                           color: isDark
-                              ? Colors.white.withValues(alpha: 0.08)
+                              ? const Color(0xFF1E2433)
                               : Colors.black.withValues(alpha: 0.09),
-                          width: 0.8,
+                          width: 1.0,
                         ),
                       ),
                     ),
@@ -197,14 +197,15 @@ class _DesktopTopBarState extends State<DesktopTopBar> {
                                 const SizedBox(width: 7),
                                 Flexible(
                                   child: Text(
-                                    'Ludivex',
+                                    'LUDIVEX',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.labelMedium?.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                      letterSpacing: -0.2,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.2,
+                                      fontSize: 11,
                                       color: theme.colorScheme.onSurface
-                                          .withValues(alpha: 0.75),
+                                          .withValues(alpha: 0.85),
                                     ),
                                   ),
                                 ),

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../models/game_deal.dart';
+import '../models/gaming_device.dart';
 import '../models/platform.dart';
 
 class NotificationService {
@@ -163,6 +164,21 @@ class NotificationService {
 
   Future<void> showDeal(GameDeal deal, {bool sound = true}) =>
       showWishlistDeal(deal, sound: sound);
+
+  Future<void> showLowBatteryNotification(GamingDevice device) async {
+    final title = '🪫 Bateria baixa: ${device.name}';
+    final desc = device.battery != null
+        ? '${device.battery}% restante'
+        : (device.batteryLevel?.label ?? 'Carga baixa');
+    final body =
+        '$desc. Conecte ao carregador para evitar interrupções durante o jogo.';
+    await showNotification(
+      id: _stableId('battery_${device.id}'),
+      title: title,
+      body: body,
+      sound: true,
+    );
+  }
 
   static Future<void> _showWindowsToast(String title, String body) async {
     try {

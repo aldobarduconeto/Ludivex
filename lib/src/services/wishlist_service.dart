@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/game_deal.dart';
 import '../views/widgets/app_preferences.dart';
 import '../models/wishlist_item.dart';
@@ -26,6 +28,14 @@ class WishlistService extends ChangeNotifier {
 
   List<WishlistItem> get items =>
       _cachedItems ??= List.unmodifiable(_items.values);
+  int get itemsAtTarget => items.where((item) {
+    final quote = item.quote;
+    return item.targetPrice != null &&
+        quote != null &&
+        quote.currency == item.targetCurrency &&
+        quote.currentPrice <= item.targetPrice!;
+  }).length;
+  int get itemsWithoutQuote => items.where((item) => item.quote == null).length;
   List<Map<String, dynamic>> get alerts {
     if (_alertsDirty) {
       _cachedAlerts = List.unmodifiable(
@@ -35,6 +45,7 @@ class WishlistService extends ChangeNotifier {
     }
     return _cachedAlerts;
   }
+
   List<String> get xboxIds => _cachedXboxIds ??= items
       .where((i) => i.platform == GamePlatform.xbox && i.productId != null)
       .map((i) => i.productId!)
@@ -452,10 +463,7 @@ class WishlistService extends ChangeNotifier {
             : (dropped || (hasDiscount && lowerThanAlert));
 
         final alert =
-            notifications &&
-            item.notify &&
-            isPromoOrDrop &&
-            lowerThanAlert;
+            notifications && item.notify && isPromoOrDrop && lowerThanAlert;
         _items[item.id] = item.copyWith(
           title: item.title == 'Jogo salvo' ? quote.title : null,
           quote: quote,

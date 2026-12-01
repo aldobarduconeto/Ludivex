@@ -98,6 +98,23 @@ class GamingDevice {
     return id.startsWith('xinput:') ? 'XInput' : 'Bluetooth PnP';
   }
 
+  bool get isLowBattery =>
+      (battery != null && battery! <= 20) ||
+      batteryLevel == DeviceBatteryLevel.empty ||
+      batteryLevel == DeviceBatteryLevel.low;
+
+  String get batteryDescription {
+    if (battery != null) {
+      if (battery! <= 10) return 'Bateria Crítica ($battery%)';
+      if (battery! <= 20) return 'Bateria Baixa ($battery%)';
+      return '$battery%';
+    }
+    if (batteryLevel != null) {
+      return batteryLevel!.label;
+    }
+    return 'Carga desconhecida';
+  }
+
   factory GamingDevice.fromJson(Map<String, dynamic> json) {
     final id = json['id'] as String;
     final name = json['name'] as String;

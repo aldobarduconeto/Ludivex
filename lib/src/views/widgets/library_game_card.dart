@@ -143,6 +143,14 @@ class _LibraryGameCardState extends State<LibraryGameCard> {
   String _subtitleText(bool android) {
     if (widget.unavailableLabel != null) return widget.unavailableLabel!;
     if (widget.installAction) return 'Para instalar';
+    final parts = <String>[];
+    if (widget.game.backlogLabel != null) {
+      parts.add(widget.game.backlogLabel!);
+    }
+    if (widget.game.playtimeMinutes > 0) {
+      parts.add(widget.game.formattedPlaytime);
+    }
+    if (parts.isNotEmpty) return parts.join(' · ');
     final last = widget.game.lastLaunchedAt;
     if (last != null) {
       final diff = DateTime.now().difference(last.toLocal());

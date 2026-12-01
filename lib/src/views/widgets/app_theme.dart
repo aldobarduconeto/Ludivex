@@ -13,44 +13,44 @@ abstract final class LudivexTheme {
     var colors = ColorScheme.fromSeed(
       seedColor: const Color(0xFF7957DC),
       brightness: brightness,
-      primary: dark ? accent : const Color(0xFF5733AD),
-      secondary: dark ? const Color(0xFF9FD4F6) : const Color(0xFF245876),
-      onSecondary: dark ? const Color(0xFF041626) : Colors.white,
-      onPrimary: dark ? const Color(0xFF211743) : Colors.white,
+      primary: dark ? const Color(0xFFA78BFA) : const Color(0xFF6D28D9),
+      secondary: dark ? const Color(0xFF00E5FF) : const Color(0xFF0284C7),
+      onSecondary: dark ? const Color(0xFF021B24) : Colors.white,
+      onPrimary: dark ? const Color(0xFF1E1035) : Colors.white,
       surface: isOled
           ? const Color(0xFF000000)
-          : (dark ? const Color(0xFF17181C) : Colors.white),
-      onSurface: dark ? const Color(0xFFF1F2F5) : const Color(0xFF191B20),
+          : (dark ? const Color(0xFF10131E) : Colors.white),
+      onSurface: dark ? const Color(0xFFF3F4F8) : const Color(0xFF191B20),
       onSurfaceVariant: dark
-          ? const Color(0xFFAFB3BE)
+          ? const Color(0xFF9EA3B5)
           : const Color(0xFF565B67),
       outlineVariant: isOled
-          ? const Color(0xFF22262E)
-          : (dark ? const Color(0xFF343740) : const Color(0xFFDCE0E7)),
+          ? const Color(0xFF1E2433)
+          : (dark ? const Color(0xFF262D3E) : const Color(0xFFDCE0E7)),
       primaryContainer: dark
-          ? (isOled ? const Color(0xFF251B3A) : const Color(0xFF30264E))
+          ? (isOled ? const Color(0xFF261842) : const Color(0xFF2E1F52))
           : const Color(0xFFEDE4FF),
       onPrimaryContainer: dark
           ? const Color(0xFFE9DEFF)
           : const Color(0xFF301F59),
       secondaryContainer: dark
-          ? (isOled ? const Color(0xFF0D1E2A) : const Color(0xFF163044))
+          ? (isOled ? const Color(0xFF07232E) : const Color(0xFF0F3242))
           : const Color(0xFFDCEFFF),
       onSecondaryContainer: dark
-          ? const Color(0xFFC2E5FF)
+          ? const Color(0xFFB8EEFF)
           : const Color(0xFF10334C),
       surfaceContainerHighest: isOled
-          ? const Color(0xFF111418)
-          : (dark ? const Color(0xFF292C34) : const Color(0xFFEAEDF2)),
+          ? const Color(0xFF10141D)
+          : (dark ? const Color(0xFF222938) : const Color(0xFFEAEDF2)),
       surfaceContainerLow: isOled
-          ? const Color(0xFF08090C)
-          : (dark ? const Color(0xFF1C1F25) : const Color(0xFFF5F6F8)),
+          ? const Color(0xFF07090F)
+          : (dark ? const Color(0xFF0C0E16) : const Color(0xFFF5F6F8)),
       surfaceContainer: isOled
-          ? const Color(0xFF0C0B10)
-          : (dark ? const Color(0xFF20232A) : const Color(0xFFF0F2F5)),
+          ? const Color(0xFF0A0C14)
+          : (dark ? const Color(0xFF131723) : const Color(0xFFF0F2F5)),
       surfaceContainerHigh: isOled
-          ? const Color(0xFF100F15)
-          : (dark ? const Color(0xFF252830) : const Color(0xFFEDEFF3)),
+          ? const Color(0xFF0E1119)
+          : (dark ? const Color(0xFF181D2A) : const Color(0xFFEDEFF3)),
     );
     if (accentColor != null) {
       final palette = ColorScheme.fromSeed(
@@ -78,7 +78,7 @@ abstract final class LudivexTheme {
       hoverColor: colors.primary.withValues(alpha: .06),
       scaffoldBackgroundColor: isOled
           ? const Color(0xFF000000)
-          : (dark ? const Color(0xFF13151B) : const Color(0xFFFBFBFD)),
+          : (dark ? const Color(0xFF0A0C13) : const Color(0xFFF7F8FC)),
       textTheme: base.textTheme
           .apply(bodyColor: colors.onSurface, displayColor: colors.onSurface)
           .copyWith(
@@ -135,11 +135,12 @@ abstract final class LudivexTheme {
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(16),
           side: BorderSide(
             color: isOled
-                ? const Color(0xFF1E222A)
-                : colors.outlineVariant.withValues(alpha: .32),
+                ? const Color(0xFF1E2433)
+                : (dark ? const Color(0xFF222938) : colors.outlineVariant.withValues(alpha: .32)),
+            width: 1,
           ),
         ),
       ),
@@ -149,40 +150,46 @@ abstract final class LudivexTheme {
         filled: true,
         fillColor: isOled
             ? const Color(0xFF07090C)
-            : colors.surfaceContainerLow,
+            : (dark ? const Color(0xFF10131E) : colors.surfaceContainerLow),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
           vertical: 12,
         ),
         hintStyle: TextStyle(
           fontFamily: 'Roboto',
-          color: colors.onSurfaceVariant,
+          color: colors.onSurfaceVariant.withValues(alpha: 0.7),
           fontSize: 13,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(
-            color: isOled ? const Color(0xFF22262E) : colors.outlineVariant,
+            color: dark ? const Color(0xFF222938) : colors.outlineVariant,
           ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: isOled
-              ? const BorderSide(color: Color(0xFF1D222A))
-              : BorderSide.none,
+          borderSide: BorderSide(
+            color: dark ? const Color(0xFF1E2433) : colors.outlineVariant.withValues(alpha: 0.35),
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colors.primary),
+          borderSide: BorderSide(
+            color: colors.primary,
+            width: 1.5,
+          ),
         ),
       ),
       chipTheme: base.chipTheme.copyWith(
-        side: BorderSide.none,
+        side: BorderSide(
+          color: dark ? const Color(0xFF222938) : colors.outlineVariant.withValues(alpha: .5),
+          width: 0.9,
+        ),
         backgroundColor: isOled
             ? const Color(0xFF0E1115)
-            : colors.surfaceContainerLow,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        selectedColor: colors.primary.withValues(alpha: .16),
+            : (dark ? const Color(0xFF121622) : colors.surfaceContainerLow),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        selectedColor: colors.primary.withValues(alpha: .22),
         labelStyle: TextStyle(
           fontFamily: 'Roboto',
           fontSize: 12,

@@ -122,10 +122,7 @@ class DealsApi {
               total: raw['total'] as int?,
               campaigns: [
                 for (final c in raw['campaigns'] as List? ?? [])
-                  SaleCampaign.fromJson(
-                    c as Map<String, dynamic>,
-                    keyPlatform,
-                  ),
+                  SaleCampaign.fromJson(c as Map<String, dynamic>, keyPlatform),
               ],
             ),
           );
@@ -200,6 +197,30 @@ class DealsApi {
         _pending.remove(signature);
       }),
     );
+  }
+
+  /// Loads the first public free-games catalog page from every enabled store.
+  /// This is kept separate from the sale catalog so full-price listings never
+  /// replace the cached discount feed.
+  Future<List<GameDeal>> fetchFreeDeals({
+    List<String> extraXboxIds = const [],
+  }) async {
+    final prefs = AppPreferences.instance;
+    final providers = _providers(extraXboxIds: extraXboxIds);
+    final results = <GameDeal>[];
+    await Future.wait(
+      prefs.orderedPlatforms.map((platform) async {
+        try {
+          final page = await providers.page(platform, discountedOnly: false);
+          results.addAll(
+            page.deals.where((deal) => deal.isFree || deal.discount >= 100),
+          );
+        } catch (_) {
+          // A store that has no free catalog must not hide other stores' results.
+        }
+      }),
+    );
+    return {for (final deal in results) deal.id: deal}.values.toList();
   }
 
   Future<List<GameDeal>> _fetch(
@@ -308,7 +329,9 @@ class DealsApi {
       updatedAt = checkedTimes.firstOrNull;
     }
     return {
-      for (final deal in results.where((d) => d.discount > 0 && !d.isExpired))
+      for (final deal in results.where(
+        (d) => (d.discount > 0 || d.isFree) && !d.isExpired,
+      ))
         deal.id: deal,
     }.values.toList();
   }
@@ -351,7 +374,7 @@ class DealsApi {
     return {
       for (final p in AppPreferences.instance.platforms)
         for (final d in _cache[_sourceKey(p, providers)]?.deals ?? <GameDeal>[])
-          if (!d.isExpired && d.discount > 0) d.id: d,
+          if (!d.isExpired && (d.discount > 0 || d.isFree)) d.id: d,
     }.values.toList();
   }
 

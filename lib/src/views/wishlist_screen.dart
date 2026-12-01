@@ -7,6 +7,10 @@ import '../models/wishlist_item.dart';
 import '../services/wishlist_service.dart';
 import 'widgets/deal_card.dart';
 import 'widgets/page_components.dart';
+import 'widgets/price_comparison_dialog.dart';
+import 'widgets/price_history_dialog.dart';
+
+enum _WishlistSort { added, lowestPrice, biggestDiscount }
 
 class WishlistScreen extends StatefulWidget {
   const WishlistScreen({
@@ -29,6 +33,9 @@ class _WishlistScreenState extends State<WishlistScreen> {
   final _search = TextEditingController();
   String _query = '';
   bool _onlyDiscounted = false;
+  bool _onlyAtTarget = false;
+  bool _onlyWithoutQuote = false;
+  _WishlistSort _sort = _WishlistSort.added;
   WishlistService get service => widget.service;
   VoidCallback get onAdd => widget.onAdd;
   ValueChanged<WishlistItem> get onEdit => widget.onEdit;
@@ -171,9 +178,29 @@ class _WishlistScreenState extends State<WishlistScreen> {
             (item) =>
                 item.title.toLowerCase().contains(_query) &&
                 (!_onlyDiscounted ||
-                    (item.quote != null && item.quote!.discount > 0)),
+                    (item.quote != null && item.quote!.discount > 0)) &&
+                (!_onlyAtTarget ||
+                    (item.targetPrice != null &&
+                        item.quote != null &&
+                        item.quote!.currency == item.targetCurrency &&
+                        item.quote!.currentPrice <= item.targetPrice!)) &&
+                (!_onlyWithoutQuote || item.quote == null),
           )
           .toList();
+      items.sort((a, b) {
+        switch (_sort) {
+          case _WishlistSort.added:
+            return b.createdAt.compareTo(a.createdAt);
+          case _WishlistSort.lowestPrice:
+            final aPrice = a.quote?.currentPrice;
+            final bPrice = b.quote?.currentPrice;
+            if (aPrice == null) return bPrice == null ? 0 : 1;
+            if (bPrice == null) return -1;
+            return aPrice.compareTo(bPrice);
+          case _WishlistSort.biggestDiscount:
+            return (b.quote?.discount ?? -1).compareTo(a.quote?.discount ?? -1);
+        }
+      });
       return RefreshIndicator.noSpinner(
         onRefresh: onRefresh,
         child: AdaptiveCollection(
@@ -211,7 +238,7 @@ class _WishlistScreenState extends State<WishlistScreen> {
                   ),
                 ],
               ),
-              if (onSaleCount > 0 || _onlyDiscounted) ...[
+              if (onSaleCount > 0 || rawItems.isNotEmpty) ...[
                 Wrap(
                   spacing: 12,
                   runSpacing: 6,
@@ -227,6 +254,45 @@ class _WishlistScreenState extends State<WishlistScreen> {
                       selected: _onlyDiscounted,
                       onSelected: (value) =>
                           setState(() => _onlyDiscounted = value),
+                    ),
+                    FilterChip(
+                      avatar: const Icon(Icons.flag_outlined, size: 18),
+                      label: Text('Meta atingida (${service.itemsAtTarget})'),
+                      selected: _onlyAtTarget,
+                      onSelected: (value) =>
+                          setState(() => _onlyAtTarget = value),
+                    ),
+                    FilterChip(
+                      avatar: const Icon(
+                        Icons.hourglass_empty_rounded,
+                        size: 18,
+                      ),
+                      label: Text('Sem preço (${service.itemsWithoutQuote})'),
+                      selected: _onlyWithoutQuote,
+                      onSelected: (value) =>
+                          setState(() => _onlyWithoutQuote = value),
+                    ),
+                    DropdownButton<_WishlistSort>(
+                      value: _sort,
+                      underline: const SizedBox.shrink(),
+                      hint: const Text('Ordenar'),
+                      items: const [
+                        DropdownMenuItem(
+                          value: _WishlistSort.added,
+                          child: Text('Mais recentes'),
+                        ),
+                        DropdownMenuItem(
+                          value: _WishlistSort.lowestPrice,
+                          child: Text('Menor preço'),
+                        ),
+                        DropdownMenuItem(
+                          value: _WishlistSort.biggestDiscount,
+                          child: Text('Maior desconto'),
+                        ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) setState(() => _sort = value);
+                      },
                     ),
                   ],
                 ),
@@ -402,12 +468,38 @@ class _WishlistScreenState extends State<WishlistScreen> {
                     ),
                     const SizedBox(height: 8),
                     Wrap(
-                      spacing: 12,
+                      spacing: 8,
                       children: [
                         TextButton.icon(
+                          onPressed: () => PriceHistoryDialog.show(
+                            context,
+                            title: item.title,
+                            currentPrice:
+                                quote?.currentPrice ?? item.lowestPrice ?? 0.0,
+                            currency: item.targetCurrency,
+                            lowestPrice: historicalLow,
+                            originalPrice: quote?.originalPrice,
+                            history: item.priceHistory,
+                          ),
+                          icon: const Icon(Icons.history_rounded, size: 16),
+                          label: const Text('Histórico'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => PriceComparisonDialog.show(
+                            context,
+                            title: item.title,
+                            initialDeal: quote,
+                          ),
+                          icon: const Icon(
+                            Icons.compare_arrows_rounded,
+                            size: 16,
+                          ),
+                          label: const Text('Comparar lojas'),
+                        ),
+                        TextButton.icon(
                           onPressed: () => onEdit(item),
-                          icon: const Icon(Icons.tune, size: 17),
-                          label: const Text('Editar acompanhamento'),
+                          icon: const Icon(Icons.tune, size: 16),
+                          label: const Text('Editar'),
                         ),
                         TextButton.icon(
                           onPressed: item.storeUrl == null

@@ -66,14 +66,14 @@ class AppSidebar extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               color: isDark
-                  ? const Color(0xFF161820).withValues(alpha: 0.88)
-                  : const Color(0xFFF1F1F4).withValues(alpha: 0.90),
+                  ? const Color(0xFF0D1018).withValues(alpha: 0.94)
+                  : const Color(0xFFF1F2F6).withValues(alpha: 0.92),
               border: BorderDirectional(
                 end: BorderSide(
                   color: isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.black.withValues(alpha: 0.09),
-                  width: 0.8,
+                      ? const Color(0xFF1E2433)
+                      : Colors.black.withValues(alpha: 0.08),
+                  width: 1,
                 ),
               ),
             ),
@@ -84,36 +84,81 @@ class AppSidebar extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
                     child: Row(
                       children: [
                         Container(
-                          width: 26,
-                          height: 26,
-                          padding: const EdgeInsets.all(3),
+                          width: 28,
+                          height: 28,
+                          padding: const EdgeInsets.all(3.5),
                           decoration: BoxDecoration(
-                            color: colors.primary.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(
-                              color: colors.primary.withValues(alpha: 0.28),
+                            gradient: LinearGradient(
+                              colors: [
+                                colors.primary.withValues(alpha: 0.30),
+                                colors.secondary.withValues(alpha: 0.15),
+                              ],
                             ),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(
+                              color: colors.primary.withValues(alpha: 0.45),
+                            ),
+                            boxShadow: isDark
+                                ? [
+                                    BoxShadow(
+                                      color: colors.primary.withValues(alpha: 0.25),
+                                      blurRadius: 10,
+                                      spreadRadius: -1,
+                                    ),
+                                  ]
+                                : null,
                           ),
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(5),
                             child: Image.asset(
                               'assets/branding/app_icon.png',
                               cacheWidth: 80,
                             ),
                           ),
                         ),
-                        const SizedBox(width: 9),
+                        const SizedBox(width: 10),
                         Expanded(
-                          child: Text(
-                            'Ludivex',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.3,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'LUDIVEX',
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.0,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 5,
+                                    height: 5,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFF10B981),
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    'HUB ONLINE',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 0.5,
+                                      color: isDark
+                                          ? const Color(0xFF10B981)
+                                          : const Color(0xFF059669),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -187,21 +232,30 @@ class AppSidebar extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
                     child: Container(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(9),
+                        gradient: LinearGradient(
+                          colors: [
+                            colors.primary,
+                            const Color(0xFF7C3AED),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(10),
                         boxShadow: [
                           BoxShadow(
-                            color: colors.primary.withValues(alpha: 0.16),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
+                            color: colors.primary.withValues(alpha: isDark ? 0.35 : 0.22),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
                           ),
                         ],
                       ),
                       child: FilledButton(
                         style: FilledButton.styleFrom(
-                          minimumSize: const Size(double.infinity, 36),
+                          backgroundColor: Colors.transparent,
+                          foregroundColor: Colors.white,
+                          shadowColor: Colors.transparent,
+                          minimumSize: const Size(double.infinity, 38),
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(9),
+                            borderRadius: BorderRadius.circular(10),
                           ),
                         ),
                         onPressed: onAdd,
@@ -214,7 +268,8 @@ class AppSidebar extends StatelessWidget {
                               'Adicionar jogo',
                               style: TextStyle(
                                 fontSize: 13,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.2,
                               ),
                             ),
                           ],
@@ -252,58 +307,97 @@ class _SidebarNavItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
 
-    final activeBg = isDark
-        ? Colors.white.withValues(alpha: 0.12)
-        : Colors.black.withValues(alpha: 0.08);
-    final activeTextColor = isDark ? Colors.white : const Color(0xFF1D1D1F);
+    final activeGradient = LinearGradient(
+      colors: isDark
+          ? [
+              colors.primary.withValues(alpha: 0.22),
+              colors.primary.withValues(alpha: 0.06),
+            ]
+          : [
+              colors.primary.withValues(alpha: 0.14),
+              colors.primary.withValues(alpha: 0.04),
+            ],
+    );
+
+    final activeTextColor = isDark ? Colors.white : colors.primary;
     final inactiveTextColor = isDark
-        ? const Color(0xFFA1A1A6)
-        : const Color(0xFF6E6E73);
-    final activeIconColor = isDark ? Colors.white : const Color(0xFF1D1D1F);
+        ? const Color(0xFF9EA3B5)
+        : const Color(0xFF565B67);
+    final activeIconColor = isDark ? colors.primary : colors.primary;
     final inactiveIconColor = iconColor ??
-        (isDark ? const Color(0xFF86868B) : const Color(0xFF86868B));
+        (isDark ? const Color(0xFF7E8497) : const Color(0xFF7E8497));
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 1.5),
-      child: Material(
-        color: selected ? activeBg : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          hoverColor: isDark
-              ? Colors.white.withValues(alpha: 0.06)
-              : Colors.black.withValues(alpha: 0.04),
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: dense ? 6 : 7.5,
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  size: dense ? 16 : 18,
-                  color: selected ? activeIconColor : inactiveIconColor,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: '-apple-system',
-                      fontSize: dense ? 12.5 : 13.5,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                      letterSpacing: -0.2,
-                      color: selected ? activeTextColor : inactiveTextColor,
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(10),
+          gradient: selected ? activeGradient : null,
+          border: selected
+              ? Border.all(
+                  color: colors.primary.withValues(alpha: isDark ? 0.35 : 0.20),
+                  width: 1,
+                )
+              : Border.all(color: Colors.transparent, width: 1),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            hoverColor: colors.primary.withValues(alpha: isDark ? 0.08 : 0.05),
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: dense ? 6.5 : 8.5,
+              ),
+              child: Row(
+                children: [
+                  if (selected && !dense) ...[
+                    Container(
+                      width: 3.5,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: colors.primary,
+                        borderRadius: BorderRadius.circular(3),
+                        boxShadow: isDark
+                            ? [
+                                BoxShadow(
+                                  color: colors.primary.withValues(alpha: 0.7),
+                                  blurRadius: 6,
+                                  spreadRadius: 0.5,
+                                ),
+                              ]
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Icon(
+                    icon,
+                    size: dense ? 16 : 18,
+                    color: selected ? activeIconColor : inactiveIconColor,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: dense ? 12.5 : 13.5,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        letterSpacing: -0.2,
+                        color: selected ? activeTextColor : inactiveTextColor,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

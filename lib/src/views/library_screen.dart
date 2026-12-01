@@ -35,13 +35,23 @@ class LibraryScreen extends StatefulWidget {
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
-enum _LibraryFilter { all, favorites, recent, installed, available }
+enum _LibraryFilter {
+  all,
+  favorites,
+  playing,
+  backlog,
+  completed,
+  recent,
+  installed,
+  available,
+}
 
 enum _LibrarySort {
   title('Nome (A–Z)', 'A–Z'),
   reverseTitle('Nome (Z–A)', 'Z–A'),
   store('Loja', 'Loja'),
-  recent('Última inicialização', 'Recentes');
+  recent('Última inicialização', 'Recentes'),
+  playtime('Mais jogados', 'Horas');
 
   const _LibrarySort(this.label, this.shortLabel);
   final String label;
@@ -1019,6 +1029,96 @@ class _LibraryScreenState extends State<LibraryScreen>
                                 ),
                               ],
                             ),
+                            const Divider(height: 18),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Tempo de jogo',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: c.onSurfaceVariant,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.timer_outlined,
+                                            size: 15,
+                                            color: c.primary,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            game.formattedPlaytime,
+                                            style: theme.textTheme.bodyMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Status no Backlog',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: c.onSurfaceVariant,
+                                            ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        game.backlogLabel ?? 'Não definido',
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                              color: game.backlogStatus == 'playing'
+                                                  ? Colors.greenAccent
+                                                  : (game.backlogStatus == 'completed'
+                                                      ? Colors.amberAccent
+                                                      : c.onSurface),
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (game.launchArguments != null &&
+                                game.launchArguments!.isNotEmpty) ...[
+                              const Divider(height: 18),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Argumentos de inicialização',
+                                    style: theme.textTheme.labelSmall
+                                        ?.copyWith(
+                                          color: c.onSurfaceVariant,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  SelectableText(
+                                    game.launchArguments!,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      fontFamily: 'monospace',
+                                      color: c.primary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                             const Divider(height: 20),
                             Row(
                               children: [
@@ -1331,6 +1431,9 @@ class _LibraryScreenState extends State<LibraryScreen>
                 switch (_filter) {
                   _LibraryFilter.all => true,
                   _LibraryFilter.favorites => g.favorite,
+                  _LibraryFilter.playing => g.backlogStatus == 'playing',
+                  _LibraryFilter.backlog => g.backlogStatus == 'backlog',
+                  _LibraryFilter.completed => g.backlogStatus == 'completed',
                   _LibraryFilter.recent => g.lastLaunchedAt != null,
                   _LibraryFilter.installed =>
                     accounts[g.target]?.game.installed ?? false,
@@ -1351,11 +1454,13 @@ class _LibraryScreenState extends State<LibraryScreen>
         );
         final byRecent = (b.lastLaunchedAt?.millisecondsSinceEpoch ?? 0)
             .compareTo(a.lastLaunchedAt?.millisecondsSinceEpoch ?? 0);
+        final byPlaytime = b.playtimeMinutes.compareTo(a.playtimeMinutes);
         return switch (sort) {
           _LibrarySort.title => byTitle,
           _LibrarySort.reverseTitle => -byTitle,
           _LibrarySort.store => byStore == 0 ? byTitle : byStore,
           _LibrarySort.recent => byRecent == 0 ? byTitle : byRecent,
+          _LibrarySort.playtime => byPlaytime == 0 ? byTitle : byPlaytime,
         };
       });
 
@@ -1400,6 +1505,97 @@ class _LibraryScreenState extends State<LibraryScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (widget.service.activeSessionGameId != null) ...[
+                    Builder(
+                      builder: (context) {
+                        final active = all
+                            .where(
+                              (g) => g.id == widget.service.activeSessionGameId,
+                            )
+                            .firstOrNull;
+                        if (active == null) return const SizedBox.shrink();
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 14),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.green.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: Colors.greenAccent.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: const BoxDecoration(
+                                  color: Colors.greenAccent,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      const TextSpan(
+                                        text: 'SESSÃO ATIVA: ',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 12,
+                                          color: Colors.greenAccent,
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: active.title,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              FilledButton.tonalIcon(
+                                style: FilledButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
+                                ),
+                                onPressed: () async {
+                                  await widget.service.endActiveSession();
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Sessão finalizada e tempo de jogo registrado!',
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  }
+                                },
+                                icon: const Icon(
+                                  Icons.stop_circle_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Encerrar sessão'),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                   // Modern slim header bar
                   LayoutBuilder(
                     builder: (context, constraints) {
@@ -1893,6 +2089,21 @@ class _LibraryScreenState extends State<LibraryScreen>
                             Icons.star_rounded,
                           ),
                           (
+                            _LibraryFilter.playing,
+                            'Jogando',
+                            Icons.play_circle_filled_rounded,
+                          ),
+                          (
+                            _LibraryFilter.backlog,
+                            'Backlog',
+                            Icons.bookmark_added_rounded,
+                          ),
+                          (
+                            _LibraryFilter.completed,
+                            'Zerados',
+                            Icons.emoji_events_rounded,
+                          ),
+                          (
                             _LibraryFilter.recent,
                             'Recentes',
                             Icons.history_rounded,
@@ -2255,6 +2466,15 @@ class _LibraryGameDialogState extends State<_LibraryGameDialog> {
   );
   late final _target = TextEditingController(text: widget.game?.target);
   late final _coverUrl = TextEditingController(text: widget.game?.coverUrl);
+  late final _playtimeHours = TextEditingController(
+    text: widget.game != null && widget.game!.playtimeMinutes > 0
+        ? (widget.game!.playtimeMinutes / 60.0).toStringAsFixed(1).replaceAll('.0', '')
+        : '',
+  );
+  late final _launchArgs = TextEditingController(
+    text: widget.game?.launchArguments,
+  );
+  late String? _backlogStatus = widget.game?.backlogStatus;
   late bool _local = widget.game?.local ?? false;
   bool _saving = false;
   String? _error;
@@ -2265,6 +2485,8 @@ class _LibraryGameDialogState extends State<_LibraryGameDialog> {
     _source.dispose();
     _target.dispose();
     _coverUrl.dispose();
+    _playtimeHours.dispose();
+    _launchArgs.dispose();
     super.dispose();
   }
 
@@ -2275,6 +2497,9 @@ class _LibraryGameDialogState extends State<_LibraryGameDialog> {
       _error = null;
     });
     try {
+      final hours =
+          double.tryParse(_playtimeHours.text.replaceAll(',', '.')) ?? 0.0;
+      final totalMinutes = (hours * 60).round();
       await widget.service.save(
         LibraryGame(
           id:
@@ -2285,8 +2510,15 @@ class _LibraryGameDialogState extends State<_LibraryGameDialog> {
           target: _target.text.trim(),
           local: _local,
           coverUrl: LibraryGame.sanitizeCoverUrl(_coverUrl.text),
+          playtimeMinutes: totalMinutes,
+          backlogStatus: _backlogStatus,
+          launchArguments: _launchArgs.text.trim().isEmpty
+              ? null
+              : _launchArgs.text.trim(),
+          favorite: widget.game?.favorite ?? false,
+          lastLaunchedAt: widget.game?.lastLaunchedAt,
         ),
-        preserveActivity: widget.game != null,
+        preserveActivity: false,
       );
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
@@ -2404,6 +2636,67 @@ class _LibraryGameDialogState extends State<_LibraryGameDialog> {
                         'Deixe em branco para buscar a capa automaticamente.',
                   ),
                   validator: LibraryGame.validateCoverUrl,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String?>(
+                        value: _backlogStatus,
+                        decoration: const InputDecoration(
+                          labelText: 'Status no Backlog',
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: null, child: Text('Nenhum')),
+                          DropdownMenuItem(
+                            value: 'playing',
+                            child: Text('🟢 Jogando'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'backlog',
+                            child: Text('🟡 Backlog'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'completed',
+                            child: Text('🏆 Zerado'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'abandoned',
+                            child: Text('⏸️ Pausado'),
+                          ),
+                        ],
+                        onChanged: _saving
+                            ? null
+                            : (v) => setState(() => _backlogStatus = v),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _playtimeHours,
+                        enabled: !_saving,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Tempo de jogo (horas)',
+                          hintText: 'Ex: 15.5',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _launchArgs,
+                  enabled: !_saving,
+                  autocorrect: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Argumentos de inicialização (opcional)',
+                    hintText: 'Ex: -dx11 -novid --fps-limit=60',
+                    helperText:
+                        'Parâmetros extras enviados para o executável ao iniciar.',
+                  ),
                 ),
                 const SizedBox(height: 16),
                 const Text(

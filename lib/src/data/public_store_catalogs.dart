@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import 'package:html/parser.dart' as html;
+
 import '../models/game_deal.dart';
 import '../models/store_region.dart';
 import '../models/sale_campaign.dart';
@@ -76,7 +78,7 @@ class PublicStoreCatalogs {
           original is! num ||
           current < 0 ||
           original < current ||
-          (discountedOnly && current == original)) {
+          (discountedOnly && current == original && current != 0)) {
         continue;
       }
       final end = product['eshopDetails']?['discountPriceEnd'];
@@ -142,22 +144,16 @@ class PublicStoreCatalogs {
       if (priceElement == null) continue;
       try {
         final price = jsonDecode(priceElement.attributes['data-price']!) as Map;
-        final base =
-            jsonDecode(
-                  priceElement.attributes['data-base-price'] ??
-                      priceElement.attributes['data-price']!,
-                )
-                as Map;
-        final meta =
-            jsonDecode(
-                  card
-                          .querySelector(
-                            '[data-wishlist-button-product-data-value]',
-                          )
-                          ?.attributes['data-wishlist-button-product-data-value'] ??
-                      '{}',
-                )
-                as Map;
+        final base = jsonDecode(
+          priceElement.attributes['data-base-price'] ??
+              priceElement.attributes['data-price']!,
+        ) as Map;
+        final meta = jsonDecode(
+          card
+                  .querySelector('[data-wishlist-button-product-data-value]')
+                  ?.attributes['data-wishlist-button-product-data-value'] ??
+              '{}',
+        ) as Map;
         final currency = meta['currency'] ?? region.currency;
         if (!region.allowedCurrencies.contains(currency)) continue;
         final link = card.parent?.attributes['href'];
@@ -181,7 +177,8 @@ class PublicStoreCatalogs {
           if (price['e'] is String) 'expiresAt': price['e'],
           'source': 'Nuuvem · ${region.label}',
         });
-        if (!deal.isExpired && (!discountedOnly || deal.discount > 0))
+        if (!deal.isExpired &&
+            (!discountedOnly || deal.discount > 0 || deal.isFree))
           deals.add(deal);
       } on FormatException {
         continue;
@@ -205,9 +202,8 @@ class PublicStoreCatalogs {
     final config = document.querySelector('mooncake-data[algolia-app-id]');
     final app = config?.attributes['algolia-app-id'] ?? '';
     final key = config?.attributes['algolia-api-key'] ?? '';
-    final match = RegExp(
-      r'"ALGOLIA_INDEXES_V2"\s*:\s*("(?:\\.|[^"\\])*")',
-    ).firstMatch(source);
+    final match = RegExp(r'"ALGOLIA_INDEXES_V2"\s*:\s*("(?:\\.|[^"\\])*")')
+        .firstMatch(source);
     if (!RegExp(r'^[A-Za-z0-9]+$').hasMatch(app) ||
         key.isEmpty ||
         match == null) {
@@ -261,7 +257,8 @@ class PublicStoreCatalogs {
         'imageUrl': row['image_link'],
         'source': 'Ubisoft Store · ${region.label}',
       });
-      if (!deal.isExpired && (!discountedOnly || deal.discount > 0))
+      if (!deal.isExpired &&
+          (!discountedOnly || deal.discount > 0 || deal.isFree))
         deals.add(deal);
     }
     return DealPage(
@@ -300,9 +297,11 @@ class PublicStoreCatalogs {
       'ea-hybrid-themedsale-product[game-slug], [game-slug], ea-tile[game-slug], [data-game-slug]',
     );
     for (final tile in tiles) {
-      final slug = tile.attributes['game-slug'] ?? tile.attributes['data-game-slug'];
+      final slug =
+          tile.attributes['game-slug'] ?? tile.attributes['data-game-slug'];
       if (slug == null || !RegExp(r'^[a-z0-9-]+$').hasMatch(slug)) continue;
-      var title = tile.attributes['title-text']?.trim() ??
+      var title =
+          tile.attributes['title-text']?.trim() ??
           tile.attributes['title']?.trim() ??
           tile.querySelector('h3, h2, [slot="title"]')?.text.trim() ??
           tile.querySelector('img')?.attributes['alt']?.trim() ??
@@ -327,15 +326,12 @@ class PublicStoreCatalogs {
       }
       link ??= 'https://www.ea.com/${region.lowerLocale}/games/$slug';
       final img = tile.querySelector('img');
-      final image = img?.attributes['data-src'] ??
+      final image =
+          img?.attributes['data-src'] ??
           img?.attributes['src'] ??
           img?.attributes['data-responsive-image-src'] ??
           '';
-      games[slug] = {
-        'title': title,
-        'url': link,
-        'image': image,
-      };
+      games[slug] = {'title': title, 'url': link, 'image': image};
     }
     if (games.isEmpty &&
         document.querySelector('ea-hybrid-themedsale-product') == null &&
@@ -392,7 +388,8 @@ class PublicStoreCatalogs {
         'storeUrl': game.value['url'],
         'source': 'EA Store · ${region.label}',
       });
-      if (!deal.isExpired && (!discountedOnly || deal.discount > 0)) {
+      if (!deal.isExpired &&
+          (!discountedOnly || deal.discount > 0 || deal.isFree)) {
         deals.add(deal);
       }
     }

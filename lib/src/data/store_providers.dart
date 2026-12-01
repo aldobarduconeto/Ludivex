@@ -84,7 +84,9 @@ class StoreProviders {
         'currency': (row as Map)['currency'] ?? region.currency,
       });
       if (!region.allowedCurrencies.contains(deal.currency)) continue;
-      if ((discountedOnly && deal.currentPrice >= deal.originalPrice) ||
+      if ((discountedOnly &&
+              deal.currentPrice >= deal.originalPrice &&
+              !deal.isFree) ||
           deal.isExpired) {
         continue;
       }
@@ -158,7 +160,9 @@ class StoreProviders {
     if (campaignId != null) {
       throw const FormatException('A API desta loja não fornece esta campanha');
     }
-    if (platform == GamePlatform.steam) return _steamPage(cursor);
+    if (platform == GamePlatform.steam) {
+      return _steamPage(cursor, discountedOnly: discountedOnly);
+    }
     if (platform == GamePlatform.epic) {
       return _epicPage(cursor, discountedOnly: discountedOnly);
     }
@@ -196,7 +200,10 @@ class StoreProviders {
         'currency': (row as Map)['currency'] ?? region.currency,
       });
       if (!region.allowedCurrencies.contains(deal.currency)) continue;
-      if (deal.isExpired || (discountedOnly && deal.discount <= 0)) continue;
+      if (deal.isExpired ||
+          (discountedOnly && deal.discount <= 0 && !deal.isFree)) {
+        continue;
+      }
       if (!unique.containsKey(deal.id) ||
           unique[deal.id]!.currentPrice > deal.currentPrice) {
         unique[deal.id] = deal;
@@ -205,7 +212,10 @@ class StoreProviders {
     return unique.values.toList();
   }
 
-  Future<DealPage> _steamPage(String? cursor) async {
+  Future<DealPage> _steamPage(
+    String? cursor, {
+    bool discountedOnly = true,
+  }) async {
     final start = int.tryParse(cursor ?? '0');
     if (start == null || start < 0) {
       throw const FormatException('Página inválida');
@@ -214,8 +224,9 @@ class StoreProviders {
       Uri.https('store.steampowered.com', '/search/results/', {
         'start': '$start',
         'count': '50',
-        'specials': '1',
+        if (discountedOnly) 'specials': '1',
         'category1': '998',
+        if (!discountedOnly) 'maxprice': 'free',
         'infinite': '1',
         'cc': region.country.toLowerCase(),
         'l': region.steamLanguage,
@@ -232,6 +243,24 @@ class StoreProviders {
       if (!RegExp(r'^\d+$').hasMatch(id)) continue;
       final originalText =
           row.querySelector('.discount_original_price')?.text ?? '';
+      final title = row.querySelector('.title')?.text.trim() ?? '';
+      if (title.isEmpty) continue;
+      if (!discountedOnly) {
+        deals.add(
+          GameDeal.fromJson({
+            'id': id,
+            'platform': 'steam',
+            'title': title,
+            'currentPrice': 0,
+            'originalPrice': 0,
+            'currency': region.country == 'AR' ? 'USD' : region.currency,
+            'imageUrl': row.querySelector('img')?.attributes['src'],
+            'storeUrl': 'https://store.steampowered.com/app/$id/',
+            'source': 'Steam · Grátis',
+          }),
+        );
+        continue;
+      }
       if (originalText.trim().isEmpty) continue;
       final original = region.parsePrice(originalText);
       final cents = int.tryParse(
@@ -240,11 +269,7 @@ class StoreProviders {
                 ?.attributes['data-price-final'] ??
             '',
       );
-      final title = row.querySelector('.title')?.text.trim() ?? '';
-      if (original == null ||
-          cents == null ||
-          title.isEmpty ||
-          original <= cents / 100) {
+      if (original == null || cents == null || original <= cents / 100) {
         continue;
       }
       deals.add(
@@ -452,7 +477,7 @@ class StoreProviders {
           Uri.https('service-aggregation-layer.juno.ea.com', '/graphql'),
           body: {
             'query':
-                'query ludivexPrice { game(slug: ${jsonEncode(slug)}, locale: "${region.locale}") { title lowestPriceGameProduct { anonymousOffer(overrideCountryCode: "${region.country}", subscriptionLevel: NON_SUBSCRIBER) { lowestPricePurchaseOption { displayOriginalTotal displayTotalWithDiscount currency } } } } }'
+                'query ludivexPrice { game(slug: ${jsonEncode(slug)}, locale: "${region.locale}") { title lowestPriceGameProduct { anonymousOffer(overrideCountryCode: "${region.country}", subscriptionLevel: NON_SUBSCRIBER) { lowestPricePurchaseOption { displayOriginalTotal displayTotalWithDiscount currency } } } } }',
           },
         );
         final game = result['data']?['game'];
@@ -460,11 +485,16 @@ class StoreProviders {
             game?['lowestPriceGameProduct']?['anonymousOffer']?['lowestPricePurchaseOption'];
         if (price is Map &&
             region.allowedCurrencies.contains(price['currency'])) {
-          final current =
-              region.parsePrice(price['displayTotalWithDiscount'] as String?);
-          final original =
-              region.parsePrice(price['displayOriginalTotal'] as String?);
-          if (current != null && original != null && current >= 0 && current <= original) {
+          final current = region.parsePrice(
+            price['displayTotalWithDiscount'] as String?,
+          );
+          final original = region.parsePrice(
+            price['displayOriginalTotal'] as String?,
+          );
+          if (current != null &&
+              original != null &&
+              current >= 0 &&
+              current <= original) {
             final title = (game['title'] as String?)?.trim();
             return GameDeal.fromJson({
               'id': slug,
@@ -553,7 +583,9 @@ class StoreProviders {
     final originalCents = price['originalPrice'];
     final discountCents = price['discountPrice'];
     if (originalCents is! num || discountCents is! num) return null;
-    if (originalCents <= 0 && discountCents <= 0) return null;
+    if (discountedOnly && originalCents <= 0 && discountCents <= 0) {
+      return null;
+    }
 
     final original = originalCents / 100.0;
     final current = discountCents / 100.0;
@@ -591,8 +623,8 @@ class StoreProviders {
         }
       }
     }
-    if (current == 0 && original == 0) return null;
-    if (current == 0 && expires == null) return null;
+    if (discountedOnly && current == 0 && original == 0) return null;
+    if (discountedOnly && current == 0 && expires == null) return null;
     final mappings = item['catalogNs']?['mappings'] as List? ?? [];
     final offerMappings = item['offerMappings'] as List? ?? [];
     final firstMapping = mappings.isNotEmpty ? mappings.first : null;

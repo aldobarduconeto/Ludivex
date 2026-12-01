@@ -81,6 +81,9 @@ class LibraryService extends ChangeNotifier {
             updated = game.withLauncherActivity(
               favorite: existing.favorite,
               lastLaunchedAt: existing.lastLaunchedAt,
+              playtimeMinutes: existing.playtimeMinutes,
+              backlogStatus: existing.backlogStatus,
+              launchArguments: existing.launchArguments,
             );
           }
         }
@@ -99,6 +102,87 @@ class LibraryService extends ChangeNotifier {
           game,
     ],
   );
+
+  Future<void> setPlaytime(String id, int minutes) => _mutate(
+    () => [
+      for (final game in _items)
+        if (game.id == id)
+          game.copyWith(playtimeMinutes: minutes.clamp(0, 999999))
+        else
+          game,
+    ],
+  );
+
+  Future<void> addPlaytime(String id, int minutes) => _mutate(
+    () => [
+      for (final game in _items)
+        if (game.id == id)
+          game.copyWith(
+            playtimeMinutes: (game.playtimeMinutes + minutes).clamp(0, 999999),
+          )
+        else
+          game,
+    ],
+  );
+
+  Future<void> setBacklogStatus(String id, String? status) => _mutate(
+    () => [
+      for (final game in _items)
+        if (game.id == id)
+          game.copyWith(
+            backlogStatus: status,
+            clearBacklogStatus: status == null || status.isEmpty,
+          )
+        else
+          game,
+    ],
+  );
+
+  Future<void> setLaunchArguments(String id, String? arguments) => _mutate(
+    () => [
+      for (final game in _items)
+        if (game.id == id)
+          game.copyWith(
+            launchArguments: arguments,
+            clearLaunchArguments: arguments == null || arguments.isEmpty,
+          )
+        else
+          game,
+    ],
+  );
+
+  String? _activeSessionGameId;
+  DateTime? _activeSessionStart;
+  String? get activeSessionGameId => _activeSessionGameId;
+  DateTime? get activeSessionStart => _activeSessionStart;
+
+  int get activeSessionMinutes {
+    if (_activeSessionStart == null) return 0;
+    return DateTime.now().difference(_activeSessionStart!).inMinutes;
+  }
+
+  Future<void> endActiveSession() async {
+    final gameId = _activeSessionGameId;
+    final start = _activeSessionStart;
+    if (gameId != null && start != null) {
+      final elapsed = DateTime.now().difference(start);
+      // Give credit for at least 1 minute if played for 30+ seconds
+      final mins = elapsed.inMinutes > 0
+          ? elapsed.inMinutes
+          : (elapsed.inSeconds >= 30 ? 1 : 0);
+      _activeSessionGameId = null;
+      _activeSessionStart = null;
+      if (mins > 0) {
+        await addPlaytime(gameId, mins);
+      } else {
+        notifyListeners();
+      }
+    } else {
+      _activeSessionGameId = null;
+      _activeSessionStart = null;
+      notifyListeners();
+    }
+  }
 
   Future<void> setCover(String id, String? coverUrl) => _mutate(
     () => [
@@ -143,7 +227,9 @@ class LibraryService extends ChangeNotifier {
           await (await LauncherSettings.load()).launchWindowsExecutable(
             game.target,
           );
-      if (!handled) await launchLocalGame(game.target);
+      if (!handled) {
+        await launchLocalGame(game.target, arguments: game.launchArguments);
+      }
     } else if (LibraryGame.isWindowsAppTarget(game.target)) {
       await launchWindowsApp(game.target);
     } else if (!await launchUrl(
@@ -152,6 +238,9 @@ class LibraryService extends ChangeNotifier {
     )) {
       throw StateError('Launcher indisponível.');
     }
+    await endActiveSession();
+    _activeSessionGameId = game.id;
+    _activeSessionStart = DateTime.now();
     final launchedAt = DateTime.now();
     try {
       await _mutate(

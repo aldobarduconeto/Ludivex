@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/gaming_device.dart';
 import 'bluetooth_devices.dart';
+import 'notification.dart';
 import 'preferences_store.dart';
 
 /// Serviço otimizado para gestão, descoberta e monitoramento de controles e fones Bluetooth.
@@ -29,10 +30,24 @@ class DeviceService extends ChangeNotifier {
 
   List<GamingDevice> _devices = const [];
   final Set<String> found = <String>{};
+  final Set<String> _lowBatteryNotified = <String>{};
   bool scanning = false;
   String? error;
 
   List<GamingDevice> get devices => _devices;
+
+  void _checkLowBattery() {
+    for (final device in _devices) {
+      if (device.isLowBattery) {
+        if (!_lowBatteryNotified.contains(device.id)) {
+          _lowBatteryNotified.add(device.id);
+          NotificationService.instance.showLowBatteryNotification(device);
+        }
+      } else if (device.battery != null && device.battery! > 30) {
+        _lowBatteryNotified.remove(device.id);
+      }
+    }
+  }
 
   Future<void> load({SharedPreferencesAsync? storage}) async {
     await _writes;
@@ -69,6 +84,7 @@ class DeviceService extends ChangeNotifier {
       );
       _lastWritten = encoded;
       _devices = List.unmodifiable(next);
+      _checkLowBattery();
       notifyListeners();
     });
     _writes = task.then<void>((_) {}, onError: (Object _, StackTrace __) {});

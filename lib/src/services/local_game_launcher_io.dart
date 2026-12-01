@@ -3,7 +3,7 @@ import 'dart:io';
 bool get supportsLocalGames =>
     Platform.isWindows || Platform.isLinux || Platform.isMacOS;
 
-Future<void> launchLocalGame(String path) async {
+Future<void> launchLocalGame(String path, {String? arguments}) async {
   if (!supportsLocalGames)
     throw UnsupportedError('Use um computador para iniciar executáveis.');
   final file = File(path);
@@ -13,9 +13,12 @@ Future<void> launchLocalGame(String path) async {
     await _windowsExplorer(file.absolute.path);
     return;
   }
+  final argsList = arguments != null && arguments.trim().isNotEmpty
+      ? arguments.trim().split(RegExp(r'\s+'))
+      : const <String>[];
   await Process.start(
     file.absolute.path,
-    const [],
+    argsList,
     workingDirectory: file.absolute.parent.path,
     mode: ProcessStartMode.detached,
   );

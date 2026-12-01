@@ -1,4 +1,5 @@
 import 'game_deal.dart';
+import 'platform.dart';
 
 String canonicalStoreUrl(String? value) {
   final uri = Uri.tryParse(value ?? '');
@@ -119,6 +120,34 @@ String? productIdFromUrl(GamePlatform platform, String value) {
   return null;
 }
 
+class PricePoint {
+  const PricePoint({
+    required this.date,
+    required this.price,
+    this.discount = 0,
+    this.store,
+  });
+
+  final DateTime date;
+  final double price;
+  final int discount;
+  final String? store;
+
+  Map<String, dynamic> toJson() => {
+    'date': date.toIso8601String(),
+    'price': price,
+    if (discount > 0) 'discount': discount,
+    if (store != null) 'store': store,
+  };
+
+  factory PricePoint.fromJson(Map<String, dynamic> json) => PricePoint(
+    date: DateTime.tryParse(json['date']?.toString() ?? '') ?? DateTime.now(),
+    price: (json['price'] as num?)?.toDouble() ?? 0.0,
+    discount: (json['discount'] as num?)?.toInt() ?? 0,
+    store: json['store'] as String?,
+  );
+}
+
 class WishlistItem {
   const WishlistItem({
     required this.id,
@@ -133,6 +162,7 @@ class WishlistItem {
     this.quote,
     this.lowestPrice,
     this.lastNotifiedPrice,
+    this.priceHistory = const [],
   });
   final String id, title;
   final GamePlatform platform;
@@ -142,6 +172,7 @@ class WishlistItem {
   final bool notify;
   final String targetCurrency;
   final GameDeal? quote;
+  final List<PricePoint> priceHistory;
 
   WishlistItem copyWith({
     String? title,
@@ -153,22 +184,41 @@ class WishlistItem {
     double? lowestPrice,
     double? lastNotifiedPrice,
     bool resetNotification = false,
-  }) => WishlistItem(
-    id: id,
-    title: title ?? this.title,
-    platform: platform,
-    createdAt: createdAt,
-    storeUrl: quote?.storeUrl ?? storeUrl,
-    productId: productId,
-    targetPrice: clearTarget ? null : targetPrice ?? this.targetPrice,
-    targetCurrency: targetCurrency ?? this.targetCurrency,
-    notify: notify ?? this.notify,
-    quote: quote ?? this.quote,
-    lowestPrice: lowestPrice ?? this.lowestPrice,
-    lastNotifiedPrice: resetNotification
-        ? null
-        : lastNotifiedPrice ?? this.lastNotifiedPrice,
-  );
+    List<PricePoint>? priceHistory,
+  }) {
+    var history = priceHistory ?? this.priceHistory;
+    if (quote != null) {
+      final lastPoint = history.lastOrNull;
+      if (lastPoint == null || (lastPoint.price - quote.currentPrice).abs() > 0.01) {
+        history = [
+          ...history,
+          PricePoint(
+            date: DateTime.now(),
+            price: quote.currentPrice,
+            discount: quote.discount,
+            store: quote.platform.label,
+          ),
+        ];
+      }
+    }
+    return WishlistItem(
+      id: id,
+      title: title ?? this.title,
+      platform: platform,
+      createdAt: createdAt,
+      storeUrl: quote?.storeUrl ?? storeUrl,
+      productId: productId,
+      targetPrice: clearTarget ? null : targetPrice ?? this.targetPrice,
+      targetCurrency: targetCurrency ?? this.targetCurrency,
+      notify: notify ?? this.notify,
+      quote: quote ?? this.quote,
+      lowestPrice: lowestPrice ?? this.lowestPrice,
+      lastNotifiedPrice: resetNotification
+          ? null
+          : lastNotifiedPrice ?? this.lastNotifiedPrice,
+      priceHistory: history,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -183,6 +233,8 @@ class WishlistItem {
     'quote': quote?.toJson(),
     'lowestPrice': lowestPrice,
     'lastNotifiedPrice': lastNotifiedPrice,
+    if (priceHistory.isNotEmpty)
+      'priceHistory': priceHistory.map((p) => p.toJson()).toList(),
   };
 
   factory WishlistItem.fromJson(Map<String, dynamic> raw) {
@@ -203,6 +255,25 @@ class WishlistItem {
         : GameDeal.fromJson(raw['quote'] as Map<String, dynamic>);
     if (quote != null && quote.platform != platform)
       throw const FormatException('Cotação de outra loja');
+
+    final historyRaw = raw['priceHistory'] as List? ?? [];
+    final history = <PricePoint>[];
+    for (final h in historyRaw) {
+      if (h is Map) {
+        history.add(PricePoint.fromJson(Map<String, dynamic>.from(h)));
+      }
+    }
+    if (history.isEmpty && quote != null) {
+      history.add(
+        PricePoint(
+          date: DateTime.tryParse(raw['createdAt'] as String? ?? '') ?? DateTime.now(),
+          price: quote.currentPrice,
+          discount: quote.discount,
+          store: quote.platform.label,
+        ),
+      );
+    }
+
     return WishlistItem(
       id: id,
       title: title,
@@ -217,6 +288,7 @@ class WishlistItem {
       lastNotifiedPrice: price(raw['lastNotifiedPrice']),
       notify: raw['notify'] as bool? ?? true,
       quote: quote,
+      priceHistory: history,
     );
   }
 }

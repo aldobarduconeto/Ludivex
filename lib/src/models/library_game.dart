@@ -8,11 +8,35 @@ class LibraryGame {
     this.favorite = false,
     this.lastLaunchedAt,
     this.coverUrl,
+    this.playtimeMinutes = 0,
+    this.backlogStatus,
+    this.launchArguments,
   });
 
   final String id, title, source, target;
   final bool local;
   final String? coverUrl;
+  final int playtimeMinutes;
+  final String? backlogStatus;
+  final String? launchArguments;
+
+  String get formattedPlaytime {
+    if (playtimeMinutes <= 0) return 'Nunca jogado';
+    final hours = playtimeMinutes ~/ 60;
+    final mins = playtimeMinutes % 60;
+    if (hours == 0) return '${mins}m';
+    if (mins == 0) return '${hours}h';
+    return '${hours}h ${mins}m';
+  }
+
+  String? get backlogLabel => switch (backlogStatus) {
+    'playing' => 'Jogando',
+    'backlog' => 'Backlog',
+    'completed' => 'Zerado',
+    'abandoned' => 'Pausado',
+    _ => null,
+  };
+
   static ({String store, String id})? storeTarget(String target) {
     final match = RegExp(
       r'^ludivex-(epic|gog|amazon|ea)://([A-Za-z0-9_][A-Za-z0-9_.-]*)$',
@@ -27,6 +51,9 @@ class LibraryGame {
   LibraryGame withLauncherActivity({
     bool? favorite,
     DateTime? lastLaunchedAt,
+    int? playtimeMinutes,
+    String? backlogStatus,
+    String? launchArguments,
   }) => LibraryGame(
     id: id,
     title: title,
@@ -36,6 +63,9 @@ class LibraryGame {
     favorite: favorite ?? this.favorite,
     lastLaunchedAt: lastLaunchedAt ?? this.lastLaunchedAt,
     coverUrl: coverUrl,
+    playtimeMinutes: playtimeMinutes ?? this.playtimeMinutes,
+    backlogStatus: backlogStatus ?? this.backlogStatus,
+    launchArguments: launchArguments ?? this.launchArguments,
   );
 
   LibraryGame withCover(String? coverUrl) => LibraryGame(
@@ -47,6 +77,37 @@ class LibraryGame {
     favorite: favorite,
     lastLaunchedAt: lastLaunchedAt,
     coverUrl: sanitizeCoverUrl(coverUrl),
+    playtimeMinutes: playtimeMinutes,
+    backlogStatus: backlogStatus,
+    launchArguments: launchArguments,
+  );
+
+  LibraryGame copyWith({
+    String? id,
+    String? title,
+    String? source,
+    String? target,
+    bool? local,
+    bool? favorite,
+    DateTime? lastLaunchedAt,
+    String? coverUrl,
+    int? playtimeMinutes,
+    String? backlogStatus,
+    bool clearBacklogStatus = false,
+    String? launchArguments,
+    bool clearLaunchArguments = false,
+  }) => LibraryGame(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    source: source ?? this.source,
+    target: target ?? this.target,
+    local: local ?? this.local,
+    favorite: favorite ?? this.favorite,
+    lastLaunchedAt: lastLaunchedAt ?? this.lastLaunchedAt,
+    coverUrl: coverUrl ?? this.coverUrl,
+    playtimeMinutes: playtimeMinutes ?? this.playtimeMinutes,
+    backlogStatus: clearBacklogStatus ? null : (backlogStatus ?? this.backlogStatus),
+    launchArguments: clearLaunchArguments ? null : (launchArguments ?? this.launchArguments),
   );
 
   static String? sanitizeCoverUrl(Object? raw) {
@@ -132,6 +193,11 @@ class LibraryGame {
     if (lastLaunchedAt != null)
       'lastLaunchedAt': lastLaunchedAt!.toUtc().toIso8601String(),
     if (coverUrl != null && coverUrl!.isNotEmpty) 'coverUrl': coverUrl,
+    if (playtimeMinutes > 0) 'playtimeMinutes': playtimeMinutes,
+    if (backlogStatus != null && backlogStatus!.isNotEmpty)
+      'backlogStatus': backlogStatus,
+    if (launchArguments != null && launchArguments!.isNotEmpty)
+      'launchArguments': launchArguments,
   };
 
   factory LibraryGame.fromJson(Map<String, dynamic> json) {
@@ -146,6 +212,9 @@ class LibraryGame {
         json['lastLaunchedAt']?.toString() ?? '',
       ),
       coverUrl: sanitizeCoverUrl(json['coverUrl']),
+      playtimeMinutes: (json['playtimeMinutes'] as num?)?.toInt() ?? 0,
+      backlogStatus: json['backlogStatus'] as String?,
+      launchArguments: json['launchArguments'] as String?,
     );
     if (game.id.isEmpty ||
         game.title.trim().isEmpty ||

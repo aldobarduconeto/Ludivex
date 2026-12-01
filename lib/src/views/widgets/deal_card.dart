@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../models/game_deal.dart';
 import '../../models/platform.dart';
+import 'price_comparison_dialog.dart';
 
 Future<void> openStore(BuildContext context, GameDeal deal) =>
     openStoreLink(context, deal.platform, deal.storeUrl);
@@ -133,26 +134,67 @@ class _DealCardState extends State<DealCard> {
                             errorBuilder: (_, _, _) => fallback,
                           ),
                   ),
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.10),
+                            Colors.black.withValues(alpha: 0.65),
+                          ],
+                          stops: const [0.35, 0.70, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
                   if (!unknown && (free || deal.discount > 0))
                     Positioned(
-                      top: 10,
-                      left: 10,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: colors.primaryContainer,
-                          borderRadius: BorderRadius.circular(6),
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3.5,
                         ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          child: Text(
-                            free ? 'Grátis' : '−${deal.discount}%',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: colors.onPrimaryContainer,
-                              fontWeight: FontWeight.w700,
+                        decoration: BoxDecoration(
+                          gradient: free
+                              ? const LinearGradient(
+                                  colors: [Color(0xFF00E5FF), Color(0xFF0284C7)],
+                                )
+                              : deal.discount >= 70
+                                  ? const LinearGradient(
+                                      colors: [Color(0xFF10B981), Color(0xFF059669)],
+                                    )
+                                  : LinearGradient(
+                                      colors: [
+                                        colors.primary,
+                                        const Color(0xFF7C3AED),
+                                      ],
+                                    ),
+                          borderRadius: BorderRadius.circular(6),
+                          boxShadow: [
+                            BoxShadow(
+                              color: (free
+                                      ? const Color(0xFF00E5FF)
+                                      : (deal.discount >= 70
+                                          ? const Color(0xFF10B981)
+                                          : colors.primary))
+                                  .withValues(alpha: 0.45),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
                             ),
+                          ],
+                        ),
+                        child: Text(
+                          free ? 'GRÁTIS' : '−${deal.discount}%',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 11.5,
+                            letterSpacing: 0.3,
                           ),
                         ),
                       ),
@@ -166,7 +208,7 @@ class _DealCardState extends State<DealCard> {
                           : 'Acompanhar preço',
                       onPressed: widget.onToggle,
                       style: IconButton.styleFrom(
-                        backgroundColor: colors.surface,
+                        backgroundColor: colors.surface.withValues(alpha: 0.85),
                         foregroundColor: widget.saved
                             ? colors.primary
                             : colors.onSurfaceVariant,
@@ -192,24 +234,46 @@ class _DealCardState extends State<DealCard> {
                       deal.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      storeText,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        Icon(deal.platform.icon, size: 13, color: deal.platform.tint),
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            storeText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: colors.onSurfaceVariant,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    if (!widget.current || deal.isExpired || expiry != null)
+                    if (!widget.current || deal.isExpired || expiry != null) ...[
+                      const SizedBox(height: 3),
                       Text(
                         !widget.current || deal.isExpired
                             ? 'Último preço visto'
                             : _formatExpiry(expiry!),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 11,
+                          color: deal.isExpired
+                              ? const Color(0xFFEF4444)
+                              : colors.onSurfaceVariant.withValues(alpha: 0.8),
+                        ),
                       ),
+                    ],
                     const Spacer(),
                     Row(
                       children: [
@@ -223,25 +287,44 @@ class _DealCardState extends State<DealCard> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: 11.5,
                                     decoration: TextDecoration.lineThrough,
+                                    decorationColor: const Color(0xFFEF4444).withValues(alpha: 0.7),
+                                    color: colors.onSurfaceVariant.withValues(alpha: 0.7),
                                   ),
                                 ),
                               Text(
                                 unknown
                                     ? 'Aguardando preço'
                                     : free
-                                    ? 'Grátis'
+                                    ? 'GRÁTIS'
                                     : deal.formattedPrice,
                                 maxLines: unknown ? 2 : 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.titleSmall?.copyWith(
                                   color: free
-                                      ? colors.primary
-                                      : colors.onSurface,
-                                  fontWeight: FontWeight.w700,
+                                      ? const Color(0xFF00E5FF)
+                                      : (deal.discount >= 50
+                                          ? const Color(0xFF34D399)
+                                          : colors.onSurface),
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14.5,
+                                  letterSpacing: -0.2,
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Comparar preços em outras lojas',
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(4),
+                          constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                          icon: const Icon(Icons.compare_arrows_rounded, size: 18),
+                          onPressed: () => PriceComparisonDialog.show(
+                            context,
+                            title: deal.title,
+                            initialDeal: deal,
                           ),
                         ),
                         IconButton(

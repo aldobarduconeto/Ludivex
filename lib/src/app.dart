@@ -50,6 +50,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   late final DealsApi _api;
   late final WishlistService _wishlist;
   List<GameDeal> _deals = [];
+  List<GameDeal> _freeDeals = [];
+  String? _freeDealsSignature;
+  bool _loadingFreeDeals = false;
   bool _loading = false, _foreground = true;
   bool _overlayOpen = false;
   bool _desktopRouteOpen = false;
@@ -161,8 +164,39 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       _displayPageSize = _visibleLimit = _prefs.individualOfferCount;
     }
     if (_filter != null && !_prefs.platforms.contains(_filter)) _filter = null;
+    if (_freeDealsSignature != _prefs.sourceSignature) {
+      _freeDeals = [];
+      _freeDealsSignature = null;
+    }
     _schedule();
     _changed();
+  }
+
+  Future<void> _loadFreeDeals({bool force = false}) async {
+    final signature = _prefs.sourceSignature;
+    if (_loadingFreeDeals || (!force && _freeDealsSignature == signature)) {
+      return;
+    }
+    setState(() => _loadingFreeDeals = true);
+    try {
+      final deals = await _api.fetchFreeDeals(extraXboxIds: _wishlist.xboxIds);
+      if (!mounted || signature != _prefs.sourceSignature) return;
+      setState(() {
+        _freeDeals = deals;
+        _freeDealsSignature = signature;
+        _filteredKey = null;
+      });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível buscar jogos grátis agora.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingFreeDeals = false);
+    }
   }
 
   void _schedule() {
@@ -683,14 +717,20 @@ class _AppState extends State<App> with WidgetsBindingObserver {
 
   List<GameDeal> _visible() {
     final now = DateTime.now();
+    final freeFilter = _onlyFreeHub || _activeSearchTag == 'free';
+    final inputDeals = freeFilter
+        ? {
+            for (final deal in [..._deals, ..._freeDeals]) deal.id: deal,
+          }.values.toList()
+        : _deals;
     final key =
         '${_prefs.sourceSignature}:${_prefs.minimumDiscount}:${_prefs.freeOnly}:${_prefs.sort}:${_prefs.preferredPlatform}:$_query:$_filter:$_xboxCompatibility:$_onlyFreeHub:$_activeSearchTag';
-    if (identical(_filteredInput, _deals) &&
+    if ((!freeFilter && identical(_filteredInput, _deals)) &&
         key == _filteredKey &&
         _filteredUntil != null &&
         now.isBefore(_filteredUntil!))
       return _filteredDeals;
-    final deals = _deals.where((d) {
+    final deals = inputDeals.where((d) {
       if (d.isExpired) return false;
       if (!_prefs.platforms.contains(d.platform)) return false;
       if (_filter != null && d.platform != _filter) return false;
@@ -700,7 +740,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           d.xboxCompatibility != _xboxCompatibility) {
         return false;
       }
-      if (d.discount < _prefs.minimumDiscount) return false;
+      if (d.discount < _prefs.minimumDiscount && !d.isFree) return false;
       if (_prefs.freeOnly && !d.isFree) return false;
 
       // Filter by quick search tags
@@ -864,22 +904,40 @@ class _AppState extends State<App> with WidgetsBindingObserver {
               onAdd: () => _add(context),
             ),
             if (campaigns.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      'Campanhas',
-                      style: theme.textTheme.titleMedium,
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.local_fire_department_rounded,
+                          size: 18,
+                          color: theme.colorScheme.secondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          'Campanhas',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   if (campaigns.length * (cardWidth + 12) - 12 >
                       constraints.maxWidth) ...[
                     for (final direction in [-1, 1])
-                      IconButton(
+                      IconButton.filledTonal(
                         tooltip: direction < 0
                             ? 'Campanha anterior'
                             : 'Próxima campanha',
+                        style: IconButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.all(4),
+                          minimumSize: const Size(30, 30),
+                        ),
                         onPressed: () {
                           if (!_campaignScroll.hasClients) return;
                           final target =
@@ -901,16 +959,17 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                         },
                         icon: Icon(
                           direction < 0
-                              ? Icons.chevron_left
-                              : Icons.chevron_right,
+                              ? Icons.chevron_left_rounded
+                              : Icons.chevron_right_rounded,
+                          size: 18,
                         ),
                       ),
                   ],
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               SizedBox(
-                height: 96 + (scale - 1) * 86,
+                height: 98 + (scale - 1) * 86,
                 child: ListView.separated(
                   controller: _campaignScroll,
                   scrollDirection: Axis.horizontal,
@@ -933,6 +992,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   }
 
   Widget _catalog(BuildContext context) {
+    final theme = Theme.of(context);
     final available = _visible();
     final deals = _prefs.individualOfferCount == 0
         ? available
@@ -1001,9 +1061,17 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                       ),
                       PopupMenuButton<String>(
                         tooltip: 'Filtros de oferta',
-                        onSelected: (tag) => setState(() {
-                          _activeSearchTag = tag.isEmpty ? null : tag;
-                        }),
+                        onSelected: (tag) {
+                          setState(() {
+                            _activeSearchTag = tag.isEmpty ? null : tag;
+                            if (tag == 'free') {
+                              _filter = null;
+                              _xboxCompatibility = null;
+                              _onlyFreeHub = false;
+                            }
+                          });
+                          if (tag == 'free') unawaited(_loadFreeDeals());
+                        },
                         itemBuilder: (_) => [
                           const PopupMenuItem(
                             value: '',
@@ -1033,15 +1101,27 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                         ),
                       ),
                       FilterChip(
-                        label: const Text('Grátis da semana'),
+                        label: const Text('Jogos grátis'),
                         selected: _onlyFreeHub,
-                        onSelected: (value) => setState(() {
-                          _onlyFreeHub = value;
-                          if (value) _filter = null;
-                        }),
+                        onSelected: (value) {
+                          setState(() {
+                            _onlyFreeHub = value;
+                            if (value) {
+                              _filter = null;
+                              _xboxCompatibility = null;
+                              _activeSearchTag = null;
+                            }
+                          });
+                          if (value) unawaited(_loadFreeDeals());
+                        },
                       ),
                     ],
                   ),
+                  if (_loadingFreeDeals)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: LinearProgressIndicator(),
+                    ),
                   const SizedBox(height: 12),
                   if (_filter == GamePlatform.xbox)
                     Padding(
@@ -1074,37 +1154,97 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     spacing: 12,
+                    runSpacing: 8,
                     children: [
-                      Text(
-                        '${deals.length} de ${available.length} ofertas carregadas',
-                        style: const TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      DropdownButton<DealSort>(
-                        value: _prefs.sort,
-                        underline: const SizedBox.shrink(),
-                        items: const [
-                          DropdownMenuItem(
-                            value: DealSort.discount,
-                            child: Text('Maior desconto'),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFF10B981),
+                              shape: BoxShape.circle,
+                            ),
                           ),
-                          DropdownMenuItem(
-                            value: DealSort.lowestPrice,
-                            child: Text('Menor preço'),
-                          ),
-                          DropdownMenuItem(
-                            value: DealSort.title,
-                            child: Text('Nome do jogo'),
+                          const SizedBox(width: 8),
+                          RichText(
+                            text: TextSpan(
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 18,
+                              ),
+                              children: [
+                                TextSpan(
+                                  text: '${deals.length} ',
+                                  style: TextStyle(
+                                    color: theme.colorScheme.primary,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                                TextSpan(
+                                  text:
+                                      'de ${available.length} ofertas carregadas',
+                                ),
+                              ],
+                            ),
                           ),
                         ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            _prefs.sort = value;
-                            unawaited(_prefs.save());
-                          }
-                        },
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xFF131724)
+                              : Theme.of(context)
+                                    .colorScheme
+                                    .surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color:
+                                Theme.of(context).brightness == Brightness.dark
+                                ? const Color(0xFF222B3D)
+                                : Theme.of(context).colorScheme.outlineVariant
+                                      .withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: DropdownButton<DealSort>(
+                          value: _prefs.sort,
+                          underline: const SizedBox.shrink(),
+                          icon: const Icon(
+                            Icons.arrow_drop_down_rounded,
+                            size: 20,
+                          ),
+                          style: TextStyle(
+                            fontFamily: 'Roboto',
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: DealSort.discount,
+                              child: Text('Maior desconto'),
+                            ),
+                            DropdownMenuItem(
+                              value: DealSort.lowestPrice,
+                              child: Text('Menor preço'),
+                            ),
+                            DropdownMenuItem(
+                              value: DealSort.title,
+                              child: Text('Nome do jogo'),
+                            ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) {
+                              _prefs.sort = value;
+                              unawaited(_prefs.save());
+                            }
+                          },
+                        ),
                       ),
                     ],
                   ),
